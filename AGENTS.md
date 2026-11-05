@@ -13,6 +13,11 @@ Internal test case app for a 5-person QA team. FastAPI + Jinja2 + HTMX + Tailwin
 3. Work ONE iteration. Stop when its acceptance criteria pass.
 4. Before stopping: update `progress.md`, then tell me to commit.
 
+Update `progress.md` section by section, not by rewriting the file: refresh **Current
+status**, set the iteration's row, add a **Log** entry at the top of the log. **Decisions**
+is mine — leave its entries where they are. Keep every other section's existing text as
+you found it.
+
 Context check — four lines, answered from the files, not from memory:
 
 ```

@@ -7,5 +7,5 @@ sqlalchemy==2.1.8
 alembic==1.20.1
 pydantic==2.14.3
 pydantic-settings==2.16.2
-passlib[argon2]==1.7.4
+argon2-cffi==25.1.0
 itsdangerous==2.2.0

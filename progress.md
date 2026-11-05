@@ -10,10 +10,10 @@
 
 ## Current status
 
-**Iteration:** 0 — done
+**Iteration:** 1 — done
 **App runs:** yes — `uvicorn app.main:app`, `GET /healthz` → `{"status": "ok"}`
-**Tests:** 1 passing (pytest)
-**Next task:** `prompts/iteration-01-models.md`
+**Tests:** 14 passing (pytest)
+**Next task:** `prompts/iteration-02-auth.md`
 
 ---
 
@@ -22,7 +22,7 @@
 | #  | Goal                                        | Status      |
 |----|---------------------------------------------|-------------|
 | 0  | Skeleton, config, `/healthz`, test harness  | done        |
-| 1  | Models + first Alembic migration + seeds    | not started |
+| 1  | Models + first Alembic migration + seeds    | done        |
 | 2  | Auth: hashing, login, logout, session, CSRF | not started |
 | 3  | Base layout, Tailwind build, component macros | not started |
 | 4  | Test case list view (read-only)             | not started |
@@ -56,6 +56,13 @@ Deviations: <anything that differs from spec.md, and why — or "none">
 Notes:      <anything the next session needs to know>
 ```
 
+### Iteration 1 — database layer, models, first migration    2026-11-05
+Built:      `Base` + engine/`SessionLocal`/`get_db` (SQLite pragmas: foreign_keys, WAL, busy_timeout); the five models of spec §6 in `app/models/` (lowercase-email validator, UTC datetimes with `onupdate`, `TestCase.steps` cascade + `position` ordering, indexes on team/type/is_automated); Alembic wired to `get_settings().DATABASE_URL` with `render_as_batch`, migration `acf4c91f9701_initial_schema` seeding Sanity/Smoke/Regression (sort_order 1–3). Test fixtures: session-scoped temp-file DB built by `alembic upgrade head`, function-scoped rollback-only session.
+Files:      `app/db/base.py`, `app/db/session.py`, `app/models/{__init__,user,team,test_case_type,test_case}.py`, `alembic.ini`, `alembic/env.py`, `alembic/script.py.mako`, `alembic/versions/acf4c91f9701_initial_schema.py`, `tests/conftest.py`, `tests/test_models.py`. Also fixed the carry-over: `clear_settings_cache` annotated `Iterator[None]`.
+Tests:      14 passing (11 new) — five tables created, exactly 3 seeded types, step round-trip ordered by position, cascade delete, FK violation raises (proves the pragma is live — verified it fails with the pragma commented out), duplicate email/team/type/position raise, lowercase email, timestamps set and `updated_at` moves on update.
+Deviations: none vs spec.
+Notes:      `TestCase.steps` uses the string annotation `Mapped[list["TestStep"]]` (forward reference). `alembic` run from the repo root; `.env` supplies `SECRET_KEY` for CLI runs. Acceptance: fresh `upgrade head` → 5 tables + 3 types; `downgrade base` → clean; re-upgrade works.
+
 ### Iteration 0 — Skeleton, config, `/healthz`, test harness    2026-11-05
 Built:      `create_app()` factory with stdlib logging to stdout and `GET /healthz`; `Settings` (pydantic-settings, `.env` support, cached `get_settings()`, `SECRET_KEY` required); package layout per spec §5 with empty `db/`, `models/`, `services/`, `web/`, `web/routes/` packages; pytest + ruff harness. Missing `SECRET_KEY` now exits with a one-line configuration error, not a pydantic traceback.
 Files:      `app/__init__.py`, `app/main.py`, `app/core/{__init__,config}.py`, `app/db/__init__.py`, `app/models/__init__.py`, `app/services/__init__.py`, `app/web/__init__.py`, `app/web/routes/__init__.py`, `tests/{__init__,conftest,test_health}.py`, `requirements.txt`, `requirements-dev.txt`, `.env.example`, `.gitignore`, `ruff.toml`, `README.md`. Also created a local (git-ignored) `.env` with a generated `SECRET_KEY` so the server can start.
@@ -70,6 +77,13 @@ Notes:      Pins: fastapi 0.162.0, uvicorn[standard] 0.54.0, jinja2 3.1.6, pytho
 Spec changes the human has approved, newest first. Nothing goes here without
 their explicit approval.
 
+- **2026-11-05** — Python pinned to 3.11 (3.11.7), matching the only installed
+  interpreter. Nothing in the app requires 3.12+. `ruff.toml` targets `py311` to
+  match. Revisit before 3.11 reaches end of life in late 2027.
+- **2026-11-05** — Password hashing uses `argon2-cffi` directly instead of
+  `passlib[argon2]`. passlib has been unmaintained since 2020 and breaks on Python
+  3.13, where the stdlib `crypt` module was removed, so the wrapper adds risk
+  without adding anything.
 - **2026-11-05** — Priority label dropped; replaced with **Type** (Sanity, Smoke,
   Regression, …) as an admin-managed list.
 - **2026-11-05** — Stack fixed to FastAPI + Jinja2 + HTMX + Tailwind standalone CLI,
@@ -94,4 +108,7 @@ do not guess and continue.
 
 Things that work but should be revisited. Keep it honest.
 
-_(none)_
+- **2026-11-05** — SQLite returns **naive** datetimes even though columns are
+  `DateTime(timezone=True)`: what we store is UTC, and what we read back must be
+  treated as UTC. No conversion code in v1 (task 1 explicitly defers it); keep
+  this in mind in any code that compares or renders datetimes.
