@@ -4,7 +4,8 @@ Internal test case app for a 5-person QA team. FastAPI + Jinja2 + HTMX + Tailwin
 (standalone CLI, no Node), SQLAlchemy 2.0 on SQLite. Server-rendered, no JS framework.
 
 `spec.md` is the contract, and read-only: you report problems with it, I change it.
-`GLOSSARY.md` is the vocabulary. `progress.md` is yours to keep updated.
+`GLOSSARY.md` is the vocabulary and `DECISIONS.md` the record of approved changes —
+both read-only too. `progress.md` is yours to keep updated.
 
 ## Every session
 
@@ -13,10 +14,10 @@ Internal test case app for a 5-person QA team. FastAPI + Jinja2 + HTMX + Tailwin
 3. Work ONE iteration. Stop when its acceptance criteria pass.
 4. Before stopping: update `progress.md`, then tell me to commit.
 
-Update `progress.md` section by section, not by rewriting the file: refresh **Current
-status**, set the iteration's row, add a **Log** entry at the top of the log. **Decisions**
-is mine — leave its entries where they are. Keep every other section's existing text as
-you found it.
+Update `progress.md` section by section rather than rewriting the file: refresh
+**Current status** (the test count too), set the iteration's row, add a **Log** entry at
+the top of the log, and add anything new under **Known issues**. Under **Open questions**,
+add new ones and leave resolved ones as they stand — I mark those closed.
 
 Context check — four lines, answered from the files, not from memory:
 

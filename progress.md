@@ -10,7 +10,7 @@
 
 ## Current status
 
-**Iteration:** 1 — done
+**Iteration:** 1b — done
 **App runs:** yes — `uvicorn app.main:app`, `GET /healthz` → `{"status": "ok"}`
 **Tests:** 14 passing (pytest)
 **Next task:** `prompts/iteration-02-auth.md`
@@ -56,6 +56,13 @@ Deviations: <anything that differs from spec.md, and why — or "none">
 Notes:      <anything the next session needs to know>
 ```
 
+### Iteration 1b — corrections from review    2026-11-05
+Built:      Test harness hardened: `DATABASE_URL` pinned to a session-throwaway file at conftest module level (import order can no longer point tests at the developer's DB — the danger iteration 2's `client` + `get_db` combination would have triggered); Alembic config path derived from `__file__` so the suite runs from any working directory; pragma listener parameters annotated `object` with a why-comment; autogenerate marker comments removed from the reviewed migration.
+Files:      `tests/conftest.py`, `app/db/session.py`, `alembic/versions/acf4c91f9701_initial_schema.py`
+Tests:      14 passing — same suite; additionally verified green from `tests/` as cwd.
+Deviations: none vs spec.
+Notes:      Acceptance 3 checked directly: repo-root `tcm.db` mtime unchanged by test runs from both the repo root and `tests/`; `alembic upgrade/downgrade/upgrade` clean from the repo root after the marker edit; `uvicorn` + `/healthz` still fine.
+
 ### Iteration 1 — database layer, models, first migration    2026-11-05
 Built:      `Base` + engine/`SessionLocal`/`get_db` (SQLite pragmas: foreign_keys, WAL, busy_timeout); the five models of spec §6 in `app/models/` (lowercase-email validator, UTC datetimes with `onupdate`, `TestCase.steps` cascade + `position` ordering, indexes on team/type/is_automated); Alembic wired to `get_settings().DATABASE_URL` with `render_as_batch`, migration `acf4c91f9701_initial_schema` seeding Sanity/Smoke/Regression (sort_order 1–3). Test fixtures: session-scoped temp-file DB built by `alembic upgrade head`, function-scoped rollback-only session.
 Files:      `app/db/base.py`, `app/db/session.py`, `app/models/{__init__,user,team,test_case_type,test_case}.py`, `alembic.ini`, `alembic/env.py`, `alembic/script.py.mako`, `alembic/versions/acf4c91f9701_initial_schema.py`, `tests/conftest.py`, `tests/test_models.py`. Also fixed the carry-over: `clear_settings_cache` annotated `Iterator[None]`.
@@ -72,35 +79,13 @@ Notes:      Pins: fastapi 0.162.0, uvicorn[standard] 0.54.0, jinja2 3.1.6, pytho
 
 ---
 
-## Decisions
-
-Spec changes the human has approved, newest first. Nothing goes here without
-their explicit approval.
-
-- **2026-11-05** — Python pinned to 3.11 (3.11.7), matching the only installed
-  interpreter. Nothing in the app requires 3.12+. `ruff.toml` targets `py311` to
-  match. Revisit before 3.11 reaches end of life in late 2027.
-- **2026-11-05** — Password hashing uses `argon2-cffi` directly instead of
-  `passlib[argon2]`. passlib has been unmaintained since 2020 and breaks on Python
-  3.13, where the stdlib `crypt` module was removed, so the wrapper adds risk
-  without adding anything.
-- **2026-11-05** — Priority label dropped; replaced with **Type** (Sanity, Smoke,
-  Regression, …) as an admin-managed list.
-- **2026-11-05** — Stack fixed to FastAPI + Jinja2 + HTMX + Tailwind standalone CLI,
-  to match the backend stack the company already runs.
-- **2026-11-05** — v1 covers the test case library only. No test runs or results.
-
----
-
 ## Open questions for the human
 
 Things that blocked a task or needed a judgement call. Add them here *and* stop;
 do not guess and continue.
 
-- **2026-11-05** — The existing `.venv` is Python 3.11.7, but `spec.md` §4 pins
-  Python 3.12 and the task file assumed 3.13. I used the venv as instructed and
-  pinned 3.11-compatible package versions. Should the venv be rebuilt on 3.12 to
-  match the spec, or is 3.11 acceptable?
+_(none. The Python-version question from iteration 0 is closed: `spec.md` §4 pins
+3.11, matching the 3.11.7 venv. See `DECISIONS.md`.)_
 
 ---
 

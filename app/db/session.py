@@ -16,7 +16,8 @@ SessionLocal = sessionmaker(bind=engine, autocommit=False, autoflush=False)
 if engine.url.get_backend_name() == "sqlite":
 
     @event.listens_for(engine, "connect")
-    def _set_sqlite_pragmas(dbapi_connection, _connection_record) -> None:
+    def _set_sqlite_pragmas(dbapi_connection: object, _connection_record: object) -> None:
+        # `dbapi_connection` is a sqlite3 connection; the DBAPI has no better public type.
         # spec.md §4: foreign keys are not enforced per connection on SQLite,
         # and WAL plus a busy timeout are required for concurrent access.
         cursor = dbapi_connection.cursor()

@@ -5,6 +5,7 @@ to dummy values before any import of the application.
 """
 
 import os
+import tempfile
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -13,11 +14,15 @@ from fastapi.testclient import TestClient
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
-# Pin settings before app.core.config caches anything. DATABASE_URL is set
-# per session by the db_engine fixture, because every connection to
-# sqlite:///:memory: would see its own empty database.
+# Pin settings before app.core.config caches anything. DATABASE_URL is pinned
+# to a throwaway file here (not per fixture) so that whichever module imports
+# app.db.session first always builds the test engine, never the developer's
+# real database.
+_TEST_DB = Path(tempfile.mkdtemp(prefix="tcm-tests-")) / "tcm.db"
+
 os.environ["ENV"] = "dev"
 os.environ["SECRET_KEY"] = "test-secret-key-not-for-production"
+os.environ["DATABASE_URL"] = f"sqlite:///{_TEST_DB}"
 os.environ["JIRA_BASE_URL"] = ""
 
 
@@ -32,20 +37,20 @@ def clear_settings_cache() -> Iterator[None]:
 
 
 @pytest.fixture(scope="session")
-def db_engine(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Engine]:
+def db_engine() -> Iterator[Engine]:
     """A SQLite database file built by the real Alembic migration.
 
     Runs `alembic upgrade head` rather than `create_all()` so the migration
     — this project's artifact for the schema — is what gets exercised.
     """
-    db_path: Path = tmp_path_factory.mktemp("db") / "tcm.db"
-    os.environ["DATABASE_URL"] = f"sqlite:///{db_path}"
+    # Absolute config path: the suite must work from any working directory.
+    repo_root = Path(__file__).resolve().parent.parent
 
     from alembic.config import Config
 
     from alembic import command
 
-    command.upgrade(Config("alembic.ini"), "head")
+    command.upgrade(Config(str(repo_root / "alembic.ini")), "head")
 
     from app.db.session import engine
 
