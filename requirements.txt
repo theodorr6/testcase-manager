@@ -1,0 +1,11 @@
+# Application dependencies — pinned (see spec.md §4 for the approved list).
+fastapi==0.162.0
+uvicorn[standard]==0.54.0
+jinja2==3.1.6
+python-multipart==0.0.33
+sqlalchemy==2.1.8
+alembic==1.20.1
+pydantic==2.14.3
+pydantic-settings==2.16.2
+passlib[argon2]==1.7.4
+itsdangerous==2.2.0
