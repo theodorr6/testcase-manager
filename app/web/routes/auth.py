@@ -13,9 +13,9 @@ from app.web.templates import render
 
 router = APIRouter()
 
-# One message for wrong password, unknown email and deactivated account alike:
-# revealing which addresses are registered is a leak (spec.md §8).
-LOGIN_ERROR = "Invalid email or password."
+# One message for wrong password, unknown username and deactivated account alike:
+# revealing which usernames are registered is a leak (spec.md §8).
+LOGIN_ERROR = "Invalid username or password."
 
 
 @router.get("/login", response_class=HTMLResponse)
@@ -35,7 +35,7 @@ async def login_submit(
     _csrf: None = Depends(require_csrf),
 ) -> Response:
     form = await request.form()
-    user = authenticate(db, str(form.get("email", "")), str(form.get("password", "")))
+    user = authenticate(db, str(form.get("username", "")), str(form.get("password", "")))
     if user is None:
         return render(request, "login.html", {"error": LOGIN_ERROR}, status_code=400)
     # Clear before re-populating: a session id planted before login (session

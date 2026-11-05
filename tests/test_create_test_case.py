@@ -107,7 +107,7 @@ def test_author_and_updated_by_are_the_signed_in_user(
     authed_client: TestClient, db_session: Session, team: Team
 ) -> None:
     # authed_client signs in as the user it creates itself; the `user` fixture
-    # would collide on its email, so look the signed-in row up directly.
+    # would collide on its username, so look the signed-in row up directly.
     _submit(authed_client, db_session)
     (case,) = _created(db_session)
     (owner,) = db_session.scalars(select(User)).all()

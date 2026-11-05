@@ -9,10 +9,11 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models import Team, TestCase, TestCaseType, TestStep, User
+from app.services.users import create_user
 
 
-def _make_user(session: Session, email: str = "alice@example.com") -> User:
-    user = User(email=email, full_name="Alice", password_hash="test-hash-not-real")
+def _make_user(session: Session, username: str = "alice") -> User:
+    user = User(username=username, full_name="Alice", password_hash="test-hash-not-real")
     session.add(user)
     session.flush()
     return user
@@ -111,11 +112,9 @@ def test_nonexistent_team_id_raises(db_session: Session) -> None:
         db_session.flush()
 
 
-def test_duplicate_email_raises(db_session: Session) -> None:
-    _make_user(db_session, "dup@example.com")
-    db_session.add(
-        User(email="dup@example.com", full_name="Bob", password_hash="test-hash-not-real")
-    )
+def test_duplicate_username_raises(db_session: Session) -> None:
+    _make_user(db_session, "dup")
+    db_session.add(User(username="dup", full_name="Bob", password_hash="test-hash-not-real"))
     with pytest.raises(IntegrityError):
         db_session.flush()
 
@@ -146,10 +145,38 @@ def test_duplicate_step_position_raises(db_session: Session) -> None:
         db_session.flush()
 
 
-def test_email_stored_lowercase(db_session: Session) -> None:
-    user = _make_user(db_session, "Alice@Example.COM")
+def test_username_stored_lowercase(db_session: Session) -> None:
+    user = _make_user(db_session, "Alice_QA")
     db_session.expire(user)
-    assert user.email == "alice@example.com"
+    assert user.username == "alice_qa"
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "",  # shorter than 3
+        "ab",  # shorter than 3
+        "a" * 51,  # longer than 50
+        "-lead",  # starts with a separator
+        "qa@x",  # @ is not in the allowed set
+        "qa lead",  # spaces are not in the allowed set
+    ],
+)
+def test_invalid_username_rejected(db_session: Session, bad: str) -> None:
+    with pytest.raises(ValueError):
+        db_session.add(User(username=bad, full_name="Bad", password_hash="x"))
+        db_session.flush()
+
+
+@pytest.mark.parametrize("bad", ["ab", "qa@x"])
+def test_create_user_rejects_bad_username_and_writes_nothing(db_session: Session, bad: str) -> None:
+    with pytest.raises(ValueError):
+        create_user(db_session, bad, "Bad User", "irrelevant-password")
+    assert db_session.scalar(select(func.count()).select_from(User)) == 0
+
+
+def test_max_length_username_accepted(db_session: Session) -> None:
+    _make_user(db_session, "a" * 50)
 
 
 def test_timestamps_populated_and_updated_on_change(db_session: Session) -> None:

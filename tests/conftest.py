@@ -28,9 +28,9 @@ os.environ["JIRA_BASE_URL"] = ""
 
 # Credentials shared by fixtures and auth tests; tests are throwaway, so a
 # known password is the whole point.
-TEST_EMAIL = "user@example.com"
+TEST_USERNAME = "qa_lead"
 TEST_PASSWORD = "correct-horse-battery-staple"
-ADMIN_EMAIL = "admin@example.com"
+ADMIN_USERNAME = "admin_lead"
 
 # App imports must come after the environment pin above.
 from fastapi import APIRouter, Depends, FastAPI  # noqa: E402
@@ -139,7 +139,7 @@ def test_cases(db_session: Session) -> list[TestCase]:
     without; names are distinguishable so list tests can assert per row.
     Nothing seeds teams or test cases, so the fixture creates both.
     """
-    author = create_user(db_session, "author@example.com", "Case Author", TEST_PASSWORD)
+    author = create_user(db_session, "author", "Case Author", TEST_PASSWORD)
     payments = Team(name="Payments")
     identity = Team(name="Identity")
     db_session.add_all([payments, identity])
@@ -181,14 +181,14 @@ def test_cases(db_session: Session) -> list[TestCase]:
 @pytest.fixture
 def user(db_session: Session) -> User:
     """An active, non-admin user with a known password."""
-    return create_user(db_session, TEST_EMAIL, "Test User", TEST_PASSWORD)
+    return create_user(db_session, TEST_USERNAME, "Test User", TEST_PASSWORD)
 
 
-def login(client: TestClient, email: str, password: str) -> None:
+def login(client: TestClient, username: str, password: str) -> None:
     """POST valid credentials to /login so the client's jar carries the session."""
     token = _csrf_token(client.get("/login").text)
     response = client.post(
-        "/login", data={"email": email, "password": password, "csrf_token": token}
+        "/login", data={"username": username, "password": password, "csrf_token": token}
     )
     assert response.status_code == 303, f"login failed: {response.status_code}"
 
@@ -204,7 +204,7 @@ def authed_client(db_session: Session) -> Iterator[TestClient]:
     """A client that is already signed in as the `user` fixture's user."""
     app = _build_app(db_session)
     with TestClient(app, follow_redirects=False) as test_client:
-        user = create_user(db_session, TEST_EMAIL, "Test User", TEST_PASSWORD)
-        login(test_client, user.email, TEST_PASSWORD)
+        user = create_user(db_session, TEST_USERNAME, "Test User", TEST_PASSWORD)
+        login(test_client, user.username, TEST_PASSWORD)
         yield test_client
     app.dependency_overrides.clear()

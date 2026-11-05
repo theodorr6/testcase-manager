@@ -14,7 +14,7 @@
       {% if error %}
       {{ alert(error, variant="error") }}
       {% endif %}
-      {{ field("Email", "email", text_input("email", type="email", placeholder="you@example.com", required=True)) }}
+      {{ field("Username", "username", text_input("username", type="text", placeholder="qa-lead", required=True)) }}
       {{ field("Password", "password", text_input("password", type="password", required=True)) }}
       {{ button("Sign in") }}
     </form>

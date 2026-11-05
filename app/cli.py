@@ -1,7 +1,9 @@
 """Command-line administration: `python -m app.cli create-user ...`.
 
-The password is always prompted (twice, to confirm) and never taken from the
-command line — argv lands in shell history and the process list.
+The password is never taken from the command line — argv lands in shell
+history and the process list. By default it is prompted twice (to confirm);
+with `--password-stdin` it is read as one stripped line from stdin instead,
+for scripted use (the same pattern as `docker login --password-stdin`).
 """
 
 import argparse
@@ -11,27 +13,33 @@ import sys
 from collections.abc import Sequence
 
 from app.db.session import SessionLocal
-from app.services.users import create_user, get_by_email
+from app.services.users import create_user, get_by_username
 
 log = logging.getLogger(__name__)
 
 
-def _create_user(email: str, name: str, admin: bool) -> None:
+def _create_user(username: str, name: str, admin: bool, password_stdin: bool) -> None:
     db = SessionLocal()
     try:
-        if get_by_email(db, email) is not None:
-            log.info("A user with email %s already exists; nothing created.", email)
+        if get_by_username(db, username) is not None:
+            log.info("A user with username %s already exists; nothing created.", username)
             return
-        password = getpass.getpass("Password: ")
-        confirm = getpass.getpass("Confirm password: ")
-        if password != confirm:
-            log.info("Passwords do not match; nothing created.")
-            return
-        user = create_user(db, email, name, password, is_admin=admin)
+        if password_stdin:
+            # One line from stdin, stripped, no prompts: this is what makes a
+            # pipe work. On Windows getpass reads the console (msvcrt), never
+            # a pipe, so the interactive path hangs when piped.
+            password = sys.stdin.readline().strip()
+        else:
+            password = getpass.getpass("Password: ")
+            confirm = getpass.getpass("Confirm password: ")
+            if password != confirm:
+                log.info("Passwords do not match; nothing created.")
+                return
+        user = create_user(db, username, name, password, is_admin=admin)
         # Never log the password or its hash — only what was created.
         log.info(
             "Created user %s (%s)%s",
-            user.email,
+            user.username,
             user.full_name,
             ", admin" if user.is_admin else "",
         )
@@ -51,13 +59,18 @@ def main(argv: Sequence[str] | None = None) -> None:
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
     create_parser = subparsers.add_parser("create-user", help="Create a user")
-    create_parser.add_argument("--email", required=True)
+    create_parser.add_argument("--username", required=True)
     create_parser.add_argument("--name", required=True, help="Full name for the user")
     create_parser.add_argument("--admin", action="store_true", help="Grant admin access")
+    create_parser.add_argument(
+        "--password-stdin",
+        action="store_true",
+        help="Read the password from stdin (one line) instead of prompting",
+    )
     args = parser.parse_args(argv)
 
     if args.command == "create-user":
-        _create_user(args.email, args.name, args.admin)
+        _create_user(args.username, args.name, args.admin, args.password_stdin)
 
 
 if __name__ == "__main__":
