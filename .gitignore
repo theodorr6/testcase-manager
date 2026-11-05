@@ -1,3 +1,7 @@
+# Task prompts and human-owned markdown (kept local, not versioned)
+prompts/
+*.md
+
 # Secrets and local data
 .env
 *.db

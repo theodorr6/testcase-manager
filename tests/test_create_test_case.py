@@ -1,0 +1,317 @@
+"""Tests for creating a test case without JavaScript (iteration 5a, spec.md §6, §7).
+
+Expected values come from the spec: TC-{id} display IDs, steps renumbered
+contiguously 1-based, at least one step with a non-blank action, jira_key stored
+as None when empty, the author recorded on create.
+"""
+
+import re
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.models.team import Team
+from app.models.test_case import TestCase, TestStep
+from app.models.test_case_type import TestCaseType
+from app.models.user import User
+
+NEW = "/test-cases/new"
+CREATE = "/test-cases"
+CSRF_RE = re.compile(r'name="csrf_token" value="([^"]+)"')
+
+
+def _csrf(html: str) -> str:
+    match = CSRF_RE.search(html)
+    assert match, "no csrf_token input in page"
+    return match.group(1)
+
+
+def _post_form(authed_client: TestClient, db_session: Session, **overrides):
+    """POST a valid form to /test-cases, applying overrides over the defaults."""
+    types = {t.name: t for t in db_session.scalars(select(TestCaseType)).all()}
+    team = db_session.scalars(select(Team)).first()
+    assert team is not None
+    data: dict = {
+        "csrf_token": _csrf(authed_client.get(NEW).text),
+        "name": "Login rejects a wrong password",
+        "prerequisites": "",
+        "description": "The login page is open in a browser",
+        "type_id": str(types["Smoke"].id),
+        "team_id": str(team.id),
+        "jira_key": "QA-3003",
+        "step_action": ["Enter a wrong password", "Click Sign in"],
+        "step_expected_result": ["", "An error message appears"],
+    }
+    data.update(overrides)
+    return authed_client.post(CREATE, data=data)
+
+
+def _submit(authed_client: TestClient, db_session: Session, **overrides) -> None:
+    """Submit and ignore the response; callers assert against the database."""
+    _post_form(authed_client, db_session, **overrides)
+
+
+@pytest.fixture
+def team(db_session: Session) -> Team:
+    t = Team(name="Payments")
+    db_session.add(t)
+    db_session.commit()
+    return t
+
+
+def _created(db_session: Session) -> list[TestCase]:
+    return list(db_session.scalars(select(TestCase)).all())
+
+
+# --- GET /test-cases/new -------------------------------------------------------
+
+
+def test_new_form_requires_login(client: TestClient) -> None:
+    response = client.get(NEW)
+    assert response.status_code == 303
+    assert response.headers["location"] == "/login"
+
+
+def test_new_form_renders_three_blank_step_rows(authed_client: TestClient) -> None:
+    response = authed_client.get(NEW)
+    assert response.status_code == 200
+    assert response.text.count('name="step_action"') == 3
+    assert response.text.count('name="step_expected_result"') == 3
+
+
+# --- create --------------------------------------------------------------------
+
+
+def test_valid_submission_creates_case_and_redirects(
+    authed_client: TestClient, db_session: Session, team: Team
+) -> None:
+    types = {t.name: t for t in db_session.scalars(select(TestCaseType)).all()}
+    response = _post_form(authed_client, db_session)
+    assert response.status_code == 303
+    assert response.headers["location"] == "/test-cases"
+
+    cases = _created(db_session)
+    assert len(cases) == 1
+    case = cases[0]
+    assert case.name == "Login rejects a wrong password"
+    assert case.description == "The login page is open in a browser"
+    assert case.prerequisites is None
+    assert case.jira_key == "QA-3003"
+    assert case.type_id == types["Smoke"].id
+    assert case.team_id == team.id
+
+
+def test_author_and_updated_by_are_the_signed_in_user(
+    authed_client: TestClient, db_session: Session, team: Team
+) -> None:
+    # authed_client signs in as the user it creates itself; the `user` fixture
+    # would collide on its email, so look the signed-in row up directly.
+    _submit(authed_client, db_session)
+    (case,) = _created(db_session)
+    (owner,) = db_session.scalars(select(User)).all()
+    assert case.author_id == owner.id
+    assert case.updated_by_id == owner.id
+
+
+def test_is_automated_absent_stores_false(
+    authed_client: TestClient, db_session: Session, team: Team
+) -> None:
+    _submit(authed_client, db_session)
+    (case,) = _created(db_session)
+    assert case.is_automated is False
+
+
+def test_is_automated_present_stores_true(
+    authed_client: TestClient, db_session: Session, team: Team
+) -> None:
+    _submit(authed_client, db_session, is_automated="on")
+    (case,) = _created(db_session)
+    assert case.is_automated is True
+
+
+def test_empty_jira_key_stores_none(
+    authed_client: TestClient, db_session: Session, team: Team
+) -> None:
+    _submit(authed_client, db_session, jira_key="")
+    (case,) = _created(db_session)
+    assert case.jira_key is None
+
+
+# --- steps -----------------------------------------------------------------------
+
+
+def test_steps_stored_with_positions_1_2_3_in_submitted_order(
+    authed_client: TestClient, db_session: Session, team: Team
+) -> None:
+    _submit(
+        authed_client,
+        db_session,
+        step_action=["Open the login page", "Enter a wrong password", "Click Sign in"],
+        step_expected_result=["The form is shown", "No error yet", "An error message appears"],
+    )
+    (case,) = _created(db_session)
+    steps: list[TestStep] = sorted(case.steps, key=lambda step: step.position)
+    assert [step.position for step in steps] == [1, 2, 3]
+    assert [(step.action, step.expected_result) for step in steps] == [
+        ("Open the login page", "The form is shown"),
+        ("Enter a wrong password", "No error yet"),
+        ("Click Sign in", "An error message appears"),
+    ]
+
+
+def test_blank_action_row_is_dropped_and_survivors_renumbered(
+    authed_client: TestClient, db_session: Session, team: Team
+) -> None:
+    _submit(
+        authed_client,
+        db_session,
+        step_action=["Enter a wrong password", "", "Click Sign in"],
+        step_expected_result=["", "An orphaned expectation", "An error message appears"],
+    )
+    (case,) = _created(db_session)
+    steps = sorted(case.steps, key=lambda step: step.position)
+    # Not 1 and 3: the gap would break the contiguous-position rule (spec.md §6).
+    assert [step.position for step in steps] == [1, 2]
+    assert [step.action for step in steps] == ["Enter a wrong password", "Click Sign in"]
+    # The orphaned expectation died with its blank row.
+    assert all(step.expected_result != "An orphaned expectation" for step in steps)
+
+
+def test_all_steps_blank_renders_error_and_creates_nothing(
+    authed_client: TestClient, db_session: Session, team: Team
+) -> None:
+    response = _post_form(
+        authed_client,
+        db_session,
+        step_action=["", ""],
+        step_expected_result=["", ""],
+    )
+    assert response.status_code == 400
+    assert "step" in response.text.lower()
+    assert _created(db_session) == []
+
+
+# --- re-render on validation error -------------------------------------------------
+
+
+def test_missing_name_preserves_other_submitted_values(
+    authed_client: TestClient, db_session: Session, team: Team
+) -> None:
+    response = _post_form(
+        authed_client,
+        db_session,
+        name="   ",
+        step_action=["Open the login page"],
+        step_expected_result=["The form is shown"],
+    )
+    assert response.status_code == 400
+    assert "name" in response.text.lower()
+    # The form must come back filled, not emptied: a silent wipe is the bug.
+    assert "The login page is open in a browser" in response.text
+    assert 'value="Open the login page"' in response.text
+    assert _created(db_session) == []
+
+
+def test_deactivated_type_renders_error_and_creates_nothing(
+    authed_client: TestClient, db_session: Session, team: Team
+) -> None:
+    types = {t.name: t for t in db_session.scalars(select(TestCaseType)).all()}
+    types["Smoke"].is_active = False
+    db_session.commit()
+    response = _post_form(authed_client, db_session)
+    assert response.status_code == 400
+    assert "type" in response.text.lower()
+    assert _created(db_session) == []
+
+
+def test_empty_type_select_renders_error_not_500(
+    authed_client: TestClient, db_session: Session, team: Team
+) -> None:
+    # A select with nothing chosen posts an empty string; int() on it would
+    # have been a 500. It must land on the field as a validation error.
+    response = _post_form(authed_client, db_session, type_id="", team_id="")
+    assert response.status_code == 400
+    assert "Type is required." in response.text
+    assert _created(db_session) == []
+
+
+# --- CSRF ---------------------------------------------------------------------------
+
+
+def test_post_without_csrf_returns_403_and_creates_nothing(
+    authed_client: TestClient, db_session: Session, team: Team
+) -> None:
+    types = {t.name: t for t in db_session.scalars(select(TestCaseType)).all()}
+    team_row = db_session.scalars(select(Team)).first()
+    response = authed_client.post(
+        CREATE,
+        data={
+            "name": "No token",
+            "type_id": str(types["Smoke"].id),
+            "team_id": str(team_row.id),
+            "step_action": ["Do something"],
+            "step_expected_result": ["Something"],
+        },
+    )
+    assert response.status_code == 403
+    assert _created(db_session) == []
+
+
+# --- add step / remove step (no JavaScript) ---------------------------------------------
+
+
+def test_add_step_rerenders_with_one_more_row_preserving_values(
+    authed_client: TestClient, db_session: Session, team: Team
+) -> None:
+    response = _post_form(
+        authed_client,
+        db_session,
+        action="add_step",
+        name="Half-typed case",
+        step_action=["Enter a wrong password", "Click Sign in", "Partly typed"],
+        step_expected_result=["", "An error message appears", ""],
+    )
+    assert response.status_code == 200
+    assert response.text.count('name="step_action"') == 4
+    assert 'value="Half-typed case"' in response.text
+    assert 'value="Partly typed"' in response.text
+    assert _created(db_session) == []
+
+
+def test_remove_step_rerenders_without_that_row(
+    authed_client: TestClient, db_session: Session, team: Team
+) -> None:
+    response = _post_form(
+        authed_client,
+        db_session,
+        action="remove_step_2",
+        name="Three rows",
+        step_action=["First row", "To be removed", "Third row"],
+        step_expected_result=["one", "two", "three"],
+    )
+    assert response.status_code == 200
+    html = response.text
+    assert html.count('name="step_action"') == 2
+    assert 'value="First row"' in html
+    assert "To be removed" not in html
+    assert 'value="Third row"' in html
+    assert _created(db_session) == []
+
+
+def test_single_row_form_offers_no_remove_button(
+    authed_client: TestClient, db_session: Session, team: Team
+) -> None:
+    # Two rows, remove one; the remaining single row must not offer Remove.
+    response = _post_form(
+        authed_client,
+        db_session,
+        action="remove_step_2",
+        step_action=["Only row", "Spare row"],
+        step_expected_result=["", ""],
+    )
+    assert response.status_code == 200
+    assert response.text.count('name="step_action"') == 1
+    assert "remove_step_" not in response.text
+    assert "add_step" in response.text

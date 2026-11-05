@@ -33,27 +33,19 @@ TEST_PASSWORD = "correct-horse-battery-staple"
 ADMIN_EMAIL = "admin@example.com"
 
 # App imports must come after the environment pin above.
-from fastapi import APIRouter, Depends, FastAPI, Request  # noqa: E402
-from fastapi.responses import HTMLResponse  # noqa: E402
+from fastapi import APIRouter, Depends, FastAPI  # noqa: E402
+from sqlalchemy import select  # noqa: E402
 
+from app.models.team import Team  # noqa: E402
+from app.models.test_case import TestCase  # noqa: E402
+from app.models.test_case_type import TestCaseType  # noqa: E402
 from app.models.user import User  # noqa: E402
 from app.services.users import create_user  # noqa: E402
-from app.web.deps import require_admin, require_login  # noqa: E402
-from app.web.templates import templates  # noqa: E402
+from app.web.deps import require_admin  # noqa: E402
 
-# Test-only routes mounted on every test app: nothing user-facing exists yet
-# for a signed-in user, so these give the tests a page to reach.
+# Test-only route until iteration 8 gives /admin/* a real page: the admin
+# gate needs somewhere to be exercised against.
 _test_router = APIRouter()
-
-
-@_test_router.get("/_test-header")
-def _header_probe(request: Request, user: User = Depends(require_login)) -> HTMLResponse:
-    """Renders a real page with the signed-in user block filled in."""
-    return templates.TemplateResponse(
-        request,
-        "login.html",
-        {"csrf_token": request.session.get("csrf_token", ""), "current_user": user},
-    )
 
 
 @_test_router.get("/_test-admin")
@@ -140,14 +132,56 @@ def client(db_session: Session) -> Iterator[TestClient]:
 
 
 @pytest.fixture
-def user(db_session: Session) -> User:
-    """An active, non-admin user with a known password."""
-    return create_user(db_session, TEST_EMAIL, "Test User", TEST_PASSWORD)
+def test_cases(db_session: Session) -> list[TestCase]:
+    """Three cases against the seeded types and two fixture teams.
+
+    One automated with a Jira key, one manual with a Jira key, one manual
+    without; names are distinguishable so list tests can assert per row.
+    Nothing seeds teams or test cases, so the fixture creates both.
+    """
+    author = create_user(db_session, "author@example.com", "Case Author", TEST_PASSWORD)
+    payments = Team(name="Payments")
+    identity = Team(name="Identity")
+    db_session.add_all([payments, identity])
+    db_session.flush()
+    types = {
+        test_type.name: test_type for test_type in db_session.scalars(select(TestCaseType)).all()
+    }
+    cases = [
+        TestCase(
+            name="Checkout succeeds with a valid card",
+            type_id=types["Regression"].id,
+            team_id=payments.id,
+            is_automated=True,
+            jira_key="QA-1001",
+            author_id=author.id,
+        ),
+        TestCase(
+            name="Login rejects a wrong password",
+            type_id=types["Smoke"].id,
+            team_id=identity.id,
+            is_automated=False,
+            jira_key="QA-2002",
+            author_id=author.id,
+        ),
+        TestCase(
+            name="No-results state appears for an empty search",
+            type_id=types["Sanity"].id,
+            team_id=payments.id,
+            is_automated=False,
+            jira_key=None,
+            author_id=author.id,
+        ),
+    ]
+    db_session.add_all(cases)
+    db_session.commit()
+    return cases
 
 
 @pytest.fixture
-def admin_user(db_session: Session) -> User:
-    return create_user(db_session, ADMIN_EMAIL, "Test Admin", TEST_PASSWORD, is_admin=True)
+def user(db_session: Session) -> User:
+    """An active, non-admin user with a known password."""
+    return create_user(db_session, TEST_EMAIL, "Test User", TEST_PASSWORD)
 
 
 def login(client: TestClient, email: str, password: str) -> None:

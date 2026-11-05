@@ -19,3 +19,11 @@ inline-flex items-center rounded-lg px-3 py-1.5 text-sm font-semibold shadow-sm 
   {{ label }}
 </a>
 {%- endmacro %}
+
+{% macro link(label, href) -%}
+<a href="{{ href }}" class="text-indigo-600 hover:underline">{{ label }}</a>
+{%- endmacro %}
+
+{% macro nav_link(label, href, active=False) -%}
+<a href="{{ href }}" class="{% if active %}font-semibold text-slate-900{% else %}text-slate-600 hover:text-slate-900{% endif %}">{{ label }}</a>
+{%- endmacro %}

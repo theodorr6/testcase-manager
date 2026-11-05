@@ -30,7 +30,11 @@ def authenticate(db: Session, email: str, password: str) -> User | None:
     if user is None:
         verify_password(_DUMMY_HASH, password)
         return None
-    if not user.is_active or not verify_password(user.password_hash, password):
+    # Verify before testing is_active: short-circuiting would let a
+    # deactivated account fail faster than an unknown email, reopening the
+    # enumeration leak the dummy hash exists to close.
+    password_ok = verify_password(user.password_hash, password)
+    if not user.is_active or not password_ok:
         return None
     return user
 

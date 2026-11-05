@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% from "components/badges.html" import badge %}
+{% from "components/buttons.html" import link, link_button, nav_link %}
+{% from "components/tables.html" import table, empty_state %}
+
+{% block title %}Test cases — Test Case Manager{% endblock %}
+
+{% block nav %}
+{{ nav_link("Test cases", href="/test-cases", active=True) }}
+{% endblock %}
+
+{% block content %}
+<div class="flex items-center justify-between">
+  <h1 class="text-lg font-semibold text-slate-900">Test cases ({{ cases | length }})</h1>
+  {{ link_button("New test case", href="/test-cases/new", variant="primary") }}
+</div>
+
+{% if cases %}
+<div class="mt-4">
+  {% call table(["ID", "Name", "Type", "Team", "Automated", "Jira"]) %}
+  {% for case in cases %}
+  <tr>
+    <td class="px-4 py-2">TC-{{ case.id }}</td>
+    <td class="px-4 py-2">{{ case.name }}</td>
+    <td class="px-4 py-2">{{ badge(case.type.name) }}</td>
+    <td class="px-4 py-2">{{ case.team.name }}</td>
+    <td class="px-4 py-2">
+      {% if case.is_automated %}
+      {{ badge("Automated", variant="positive") }}
+      {% else %}
+      {{ badge("Manual") }}
+      {% endif %}
+    </td>
+    <td class="px-4 py-2">
+      {% if case.jira_key %}
+      {#- rstrip so a JIRA_BASE_URL typed with or without a trailing slash both work -#}
+      {% if jira_base_url %}
+      {{ link(case.jira_key, jira_base_url.rstrip('/') ~ '/' ~ case.jira_key) }}
+      {% else %}
+      {{ case.jira_key }}
+      {% endif %}
+      {% endif %}
+    </td>
+  </tr>
+  {% endfor %}
+  {% endcall %}
+</div>
+{% else %}
+<div class="mt-4">
+  {{ empty_state("No test cases yet.") }}
+</div>
+{% endif %}
+{% endblock %}

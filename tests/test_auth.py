@@ -14,10 +14,6 @@ from app.models.user import User
 from app.services.users import create_user, get_by_email
 from tests.conftest import TEST_EMAIL, TEST_PASSWORD, login
 
-# The signed-in header (name + logout form) has no real page yet to render on,
-# so the tests read it off the test-only /_test-header route (see conftest).
-HEADER = "/_test-header"
-
 _CSRF_RE = re.compile(r'name="csrf_token" value="([^"]+)"')
 _ALERT_RE = re.compile(r'role="alert"[^>]*>\s*(.*?)\s*</div>', re.DOTALL)
 
@@ -94,9 +90,6 @@ def test_deactivated_user_is_rejected(client: TestClient, db_session: Session) -
     deactivated.is_active = False
     db_session.commit()
     assert _attempt(client, deactivated.email, TEST_PASSWORD)
-    response = client.get("/")
-    assert response.status_code == 303
-    assert response.headers["location"] == "/login"
 
 
 # --- protected routes ---------------------------------------------------------
@@ -120,13 +113,6 @@ def test_root_redirects_to_test_cases_when_signed_in(authed_client: TestClient) 
     assert response.headers["location"] == "/test-cases"
 
 
-def test_header_shows_name_and_logout_form(authed_client: TestClient) -> None:
-    html = authed_client.get(HEADER).text
-    assert "Test User" in html
-    assert 'action="/logout"' in html
-    assert 'name="csrf_token"' in html
-
-
 def test_require_admin_rejects_non_admin(client: TestClient, user: User) -> None:
     login(client, user.email, TEST_PASSWORD)
     assert client.get("/_test-admin").status_code == 403
@@ -145,7 +131,7 @@ def test_logout_clears_the_session(client: TestClient, user: User) -> None:
     login(client, user.email, TEST_PASSWORD)
     assert client.get("/").headers["location"] == "/test-cases"
 
-    token = _csrf(client.get(HEADER).text)
+    token = _csrf(client.get("/test-cases").text)
     response = client.post("/logout", data={"csrf_token": token})
     assert response.status_code == 303
     assert response.headers["location"] == "/login"

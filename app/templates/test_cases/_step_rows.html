@@ -1,0 +1,20 @@
+{#- Step rows for the create form. Included whole so iteration 5b can serve
+   exactly this fragment from an HTMX endpoint without restructuring.
+   `steps` is a list of (action, expected_result) pairs in submitted order. -#}
+{% from "components/buttons.html" import button %}
+{% from "components/forms.html" import text_input, textarea %}
+{% for i in range(steps | length) %}
+{% set position = i + 1 %}
+{% set action, expected_result = steps[i] %}
+<div class="flex items-start gap-2">
+  <span class="mt-2 w-5 text-right text-sm text-slate-500">{{ position }}.</span>
+  <div class="grid flex-1 grid-cols-2 gap-2">
+    {{ text_input("step_action", value=action, placeholder="What to do") }}
+    {{ textarea("step_expected_result", value=expected_result, rows=2, placeholder="What should happen") }}
+  </div>
+  {#- A single row has nothing to remove; the first row is what the case keeps. -#}
+  {% if steps | length > 1 %}
+  {{ button("Remove", variant="secondary", name="action", value="remove_step_" ~ position) }}
+  {% endif %}
+</div>
+{% endfor %}
