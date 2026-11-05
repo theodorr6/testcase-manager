@@ -1,0 +1,9 @@
+/* Tailwind v4 source. Built to app/static/css/app.css — never edit the output.
+ * Class detection: v4 scans the project automatically from this file's
+ * location; iteration 2 verified it finds the classes used only in
+ * app/templates/ (max-w-6xl in base.html), so no explicit @source is needed.
+ * The spec's design tokens (§9) are all standard Tailwind values, so no
+ * @theme block is required. */
+@import "tailwindcss";
+
+@plugin "@tailwindcss/forms";

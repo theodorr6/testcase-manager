@@ -3,3 +3,7 @@ line-length = 100
 
 [lint]
 select = ["E", "F", "I", "UP", "B", "SIM"]
+
+[lint.flake8-bugbear]
+# FastAPI's Depends(...) in argument defaults is the intended usage, not a bug.
+extend-immutable-calls = ["fastapi.Depends"]

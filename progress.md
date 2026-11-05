@@ -13,7 +13,7 @@
 **Iteration:** 1b — done
 **App runs:** yes — `uvicorn app.main:app`, `GET /healthz` → `{"status": "ok"}`
 **Tests:** 14 passing (pytest)
-**Next task:** `prompts/iteration-02-auth.md`
+**Next task:** `prompts/iteration-02-layout.md`
 
 ---
 
@@ -23,8 +23,8 @@
 |----|---------------------------------------------|-------------|
 | 0  | Skeleton, config, `/healthz`, test harness  | done        |
 | 1  | Models + first Alembic migration + seeds    | done        |
-| 2  | Auth: hashing, login, logout, session, CSRF | not started |
-| 3  | Base layout, Tailwind build, component macros | not started |
+| 2  | Base layout, Tailwind build, component macros | not started |
+| 3  | Auth: hashing, login, logout, session, CSRF | not started |
 | 4  | Test case list view (read-only)             | not started |
 | 5  | Create test case, with HTMX step rows       | not started |
 | 6  | Detail view, edit, delete                   | not started |

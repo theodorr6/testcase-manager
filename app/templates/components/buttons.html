@@ -1,0 +1,21 @@
+{#- Button macros. The only place button classes live — every page calls these. -#}
+{% macro _button_classes(variant) -%}
+{% set styles = {
+  "primary": "bg-indigo-600 text-white hover:bg-indigo-700",
+  "secondary": "border border-slate-300 bg-white text-slate-700 hover:bg-slate-100",
+  "destructive": "bg-rose-600 text-white hover:bg-rose-700",
+}[variant] %}
+inline-flex items-center rounded-lg px-3 py-1.5 text-sm font-semibold shadow-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none {{ styles }}
+{%- endmacro %}
+
+{% macro button(label, variant="primary", type="submit", name=None, value=None) -%}
+<button type="{{ type }}" {% if name %}name="{{ name }}" {% endif %}{% if value is not none %}value="{{ value }}" {% endif %}class="{{ _button_classes(variant) }}">
+  {{ label }}
+</button>
+{%- endmacro %}
+
+{% macro link_button(label, href, variant="secondary") -%}
+<a href="{{ href }}" class="{{ _button_classes(variant) }}">
+  {{ label }}
+</a>
+{%- endmacro %}

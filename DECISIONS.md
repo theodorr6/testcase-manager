@@ -8,6 +8,16 @@
 
 ---
 
+- **2026-11-05** — Iterations 2 and 3 swapped: base layout and component macros now
+  come before auth. The login page needs a layout and components to live in, and
+  building the macros first means every page in the project is composed from them
+  rather than from inline classes copied off an earlier page.
+
+- **2026-11-05** — Tailwind comes from `pytailwindcss` (a dev dependency) rather than
+  a hand-downloaded binary. It installs the same standalone CLI via pip, keeps the
+  binary inside the virtualenv, and verifies the download checksum. Tailwind v4 is
+  configured in CSS, so there is no `tailwind.config.js` anywhere in this project.
+
 - **2026-11-05** — Python pinned to 3.11 (3.11.7), matching the only installed
   interpreter. Nothing in the app requires 3.12+. `ruff.toml` targets `py311` to
   match. Revisit before 3.11 reaches end of life in late 2027.

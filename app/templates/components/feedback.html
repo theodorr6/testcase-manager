@@ -1,0 +1,11 @@
+{#- Alert macros for one-off page messages (form errors, save confirmations). -#}
+{% macro alert(message, variant="info") -%}
+{% set styles = {
+  "info": "border-indigo-200 bg-indigo-50 text-indigo-700",
+  "success": "border-emerald-200 bg-emerald-50 text-emerald-700",
+  "error": "border-rose-200 bg-rose-50 text-rose-700",
+}[variant] %}
+<div role="alert" class="rounded-lg border px-4 py-3 text-sm {{ styles }}">
+  {{ message }}
+</div>
+{%- endmacro %}

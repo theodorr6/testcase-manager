@@ -1,0 +1,12 @@
+{#- Badge macros. Pill labels for Type, Team and the Automated flag. -#}
+{% macro badge(label, variant="neutral") -%}
+{% set styles = {
+  "neutral": "bg-slate-100 text-slate-700",
+  "positive": "bg-emerald-50 text-emerald-600",
+  "warning": "bg-amber-50 text-amber-700",
+  "danger": "bg-rose-50 text-rose-600",
+}[variant] %}
+<span class="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium {{ styles }}">
+  {{ label }}
+</span>
+{%- endmacro %}

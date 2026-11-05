@@ -51,7 +51,7 @@ is a trusted internal team; do not build permission checks beyond `is_admin`.
 | Web framework  | FastAPI                                                     |
 | Templates      | Jinja2, server-rendered                                     |
 | Interactivity  | HTMX (no React, Vue, Alpine or bundler)                      |
-| CSS            | Tailwind CSS via the **standalone CLI binary** (no Node)    |
+| CSS            | Tailwind CSS v4 via `pytailwindcss` (standalone CLI, no Node) |
 | ORM            | SQLAlchemy 2.0, declarative (`Mapped` / `mapped_column`)    |
 | Migrations     | Alembic                                                     |
 | Validation     | Pydantic v2                                                 |
@@ -76,6 +76,7 @@ beyond the indexes named in §6. Backups are a file copy; no backup code in the 
 ```
 app/
   main.py              # app factory, middleware, router registration
+  cli.py               # admin commands, e.g. creating the first user
   core/
     config.py          # Settings (pydantic-settings)
     security.py        # password hashing, session helpers, CSRF
@@ -205,11 +206,20 @@ List filters are query parameters: `q` (matches name and description),
 - Every state-changing form posts a CSRF token; mismatch returns 403.
 - Failed login shows one generic message. Do not reveal whether the email exists.
 - No account lockout, rate limiting or password reset in v1.
+- The first admin is created from the command line (`app/cli.py`), since the admin
+  screens that create users are themselves behind the login. The command reads the
+  password from a prompt, never from an argument, so it stays out of shell history.
 
 ## 9. UI — design tokens
 
 Pinned so the look does not drift between tasks. Tailwind utility classes only;
 no custom CSS beyond `input.css` directives.
+
+Tailwind v4 is configured in CSS: there is no `tailwind.config.js` and no
+`tailwindcss init`. `app/static/css/input.css` holds `@import "tailwindcss"`, the
+`@plugin "@tailwindcss/forms"` line, any `@source` paths needed for class detection,
+and a `@theme` block for tokens that need naming. The build command is
+`tailwindcss -i app/static/css/input.css -o app/static/css/app.css --minify`.
 
 | Token         | Value                                                        |
 |---------------|--------------------------------------------------------------|

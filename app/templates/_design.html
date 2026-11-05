@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% from "components/buttons.html" import button, link_button %}
+{% from "components/badges.html" import badge %}
+{% from "components/forms.html" import text_input, textarea, select, checkbox, field %}
+{% from "components/tables.html" import table, empty_state %}
+{% from "components/feedback.html" import alert %}
+
+{% block title %}Design reference — Test Case Manager{% endblock %}
+
+{% block content %}
+<h1 class="text-lg font-semibold text-slate-900">Design reference</h1>
+<p class="mt-1 text-slate-500">Every component macro, rendered once. Sample content is invented.</p>
+
+<section class="mt-6">
+  <h2 class="font-semibold text-slate-900">Buttons</h2>
+  <div class="mt-2 flex flex-wrap items-center gap-3">
+    {{ button("Save test case") }}
+    {{ button("Cancel", variant="secondary", type="button") }}
+    {{ button("Delete", variant="destructive", type="button") }}
+    {{ link_button("New test case", href="/_design") }}
+  </div>
+</section>
+
+<section class="mt-6">
+  <h2 class="font-semibold text-slate-900">Badges</h2>
+  <div class="mt-2 flex flex-wrap items-center gap-2">
+    {{ badge("Regression", variant="neutral") }}
+    {{ badge("Automated", variant="positive") }}
+    {{ badge("Needs review", variant="warning") }}
+    {{ badge("Blocked", variant="danger") }}
+  </div>
+</section>
+
+<section class="mt-6">
+  <h2 class="font-semibold text-slate-900">Form controls</h2>
+  <div class="mt-2 grid gap-4">
+    {{ field("Name", "sample_name", text_input("sample_name", placeholder="Log in as a QA engineer")) }}
+    {{ field("Description", "sample_description",
+             textarea("sample_description", placeholder="What this case checks", rows=3),
+             hint="Numbered steps go in their own list; use this for context.") }}
+    {{ field("Type", "sample_type",
+             select("sample_type", [("sanity", "Sanity"), ("smoke", "Smoke"), ("regression", "Regression")], selected="smoke"),
+             error="Pick a type before saving.") }}
+    {{ checkbox("sample_flag", "Covered by an automated test") }}
+  </div>
+</section>
+
+<section class="mt-6">
+  <h2 class="font-semibold text-slate-900">Table</h2>
+  <div class="mt-2">
+    {% call table(["Display ID", "Name", "Type", "Team", "Automated"]) %}
+    <tr>
+      <td class="px-4 py-2">TC-1</td>
+      <td class="px-4 py-2">Log in with a valid account</td>
+      <td class="px-4 py-2">Smoke</td>
+      <td class="px-4 py-2">Platform</td>
+      <td class="px-4 py-2">{{ badge("Automated", variant="positive") }}</td>
+    </tr>
+    <tr>
+      <td class="px-4 py-2">TC-2</td>
+      <td class="px-4 py-2">Filter the list by team and type</td>
+      <td class="px-4 py-2">Regression</td>
+      <td class="px-4 py-2">Identity</td>
+      <td class="px-4 py-2">{{ badge("Manual", variant="neutral") }}</td>
+    </tr>
+    <tr>
+      <td class="px-4 py-2">TC-3</td>
+      <td class="px-4 py-2">Export the filtered list to CSV</td>
+      <td class="px-4 py-2">Sanity</td>
+      <td class="px-4 py-2">Platform</td>
+      <td class="px-4 py-2">{{ badge("Manual", variant="neutral") }}</td>
+    </tr>
+    {% endcall %}
+  </div>
+</section>
+
+<section class="mt-6">
+  <h2 class="font-semibold text-slate-900">Empty state</h2>
+  <div class="mt-2">
+    {{ empty_state("No test cases match this filter.", link_button("Clear filters", href="/_design")) }}
+  </div>
+</section>
+
+<section class="mt-6">
+  <h2 class="font-semibold text-slate-900">Alerts</h2>
+  <div class="mt-2 grid gap-3">
+    {{ alert("The list refreshes whenever a filter changes.", variant="info") }}
+    {{ alert("Test case TC-1 was saved.", variant="success") }}
+    {{ alert("Name is required.", variant="error") }}
+  </div>
+</section>
+{% endblock %}

@@ -1,0 +1,44 @@
+{#- Form control macros. Controls carry id="{{ name }}" so field() can label them. -#}
+{% macro _control_classes() -%}
+block w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-700 focus:ring-2 focus:ring-indigo-500 focus:outline-none
+{%- endmacro %}
+
+{% macro text_input(name, value="", type="text", placeholder="", required=False) -%}
+<input type="{{ type }}" name="{{ name }}" id="{{ name }}" value="{{ value }}" placeholder="{{ placeholder }}" {% if required %}required {% endif %}class="{{ _control_classes() }}">
+{%- endmacro %}
+
+{% macro textarea(name, value="", rows=4, placeholder="") -%}
+<textarea name="{{ name }}" id="{{ name }}" rows="{{ rows }}" placeholder="{{ placeholder }}" class="{{ _control_classes() }}">{{ value }}</textarea>
+{%- endmacro %}
+
+{% macro select(name, options, selected=None) -%}
+<select name="{{ name }}" id="{{ name }}" class="{{ _control_classes() }}">
+  {% for value, label in options %}
+  {#- Compare as strings: query params and form posts arrive as str, and an un-coerced int id would never match, silently leaving nothing selected. -#}
+  <option value="{{ value }}" {% if selected is not none and value|string == selected|string %}selected{% endif %}>{{ label }}</option>
+  {% endfor %}
+</select>
+{%- endmacro %}
+
+{#- Used standalone, never inside field(): it emits its own <label>, and nested labels are invalid HTML. -#}
+{% macro checkbox(name, label, checked=False) -%}
+<label class="inline-flex items-center gap-2 text-sm text-slate-700">
+  <input type="checkbox" name="{{ name }}" id="{{ name }}" {% if checked %}checked {% endif %}class="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-2 focus:ring-indigo-500 focus:outline-none">
+  {{ label }}
+</label>
+{%- endmacro %}
+
+{% macro field(label, name, control, hint=None, error=None) -%}
+<div>
+  <label for="{{ name }}" class="block text-sm font-medium text-slate-900">{{ label }}</label>
+  <div class="mt-1">
+    {{ control }}
+  </div>
+  {% if hint %}
+  <p class="mt-1 text-xs text-slate-500">{{ hint }}</p>
+  {% endif %}
+  {% if error %}
+  <p class="mt-1 text-xs text-rose-600">{{ error }}</p>
+  {% endif %}
+</div>
+{%- endmacro %}

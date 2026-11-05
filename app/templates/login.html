@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% from "components/buttons.html" import button %}
+{% from "components/forms.html" import text_input, field %}
+{% from "components/feedback.html" import alert %}
+
+{% block title %}Sign in — Test Case Manager{% endblock %}
+
+{% block content %}
+<div class="max-w-sm mx-auto">
+  <div class="bg-white border border-slate-200 rounded-lg p-6">
+    <h1 class="font-semibold text-slate-900">Sign in</h1>
+    <form method="post" action="/login" class="mt-4 flex flex-col gap-4">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      {% if error %}
+      {{ alert(error, variant="error") }}
+      {% endif %}
+      {{ field("Email", "email", text_input("email", type="email", placeholder="you@example.com", required=True)) }}
+      {{ field("Password", "password", text_input("password", type="password", required=True)) }}
+      {{ button("Sign in") }}
+    </form>
+  </div>
+</div>
+{% endblock %}
