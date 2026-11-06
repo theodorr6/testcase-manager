@@ -5,6 +5,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+from starlette.datastructures import FormData
 
 from app.core.config import get_settings
 from app.db.session import get_db
@@ -14,7 +15,7 @@ from app.models.user import User
 from app.services.test_cases import create, list_all
 from app.web.deps import require_csrf, require_login
 from app.web.forms import TestCaseForm, field_errors
-from app.web.templates import render
+from app.web.templates import render, templates
 
 router = APIRouter()
 
@@ -34,7 +35,7 @@ def _active_options(db: Session) -> tuple[list[tuple[int, str]], list[tuple[int,
     return [(t.id, t.name) for t in types], [(t.id, t.name) for t in teams]
 
 
-def _pair_steps(form, limit: int | None = None) -> list[tuple[str, str]]:
+def _pair_steps(form: FormData) -> list[tuple[str, str]]:
     """Pair step_action / step_expected_result by position.
 
     The two lists can arrive at different lengths; missing values are empty
@@ -43,8 +44,6 @@ def _pair_steps(form, limit: int | None = None) -> list[tuple[str, str]]:
     actions = form.getlist("step_action")
     expected = form.getlist("step_expected_result")
     count = max(len(actions), len(expected), 1)
-    if limit is not None:
-        count = min(count, limit)
     return [
         (actions[i] if i < len(actions) else "", expected[i] if i < len(expected) else "")
         for i in range(count)
@@ -170,8 +169,12 @@ async def create_test_case(
     def _form_int(value: str) -> int | None:
         return int(value) if value else None
 
-    form_errors: dict[str, str] = {}
-    case_form: TestCaseForm | None = None
+    # Stored values, not display values: the row is kept if the action is
+    # non-blank, but what is written is stripped, and a blank expected result
+    # is None, matching the other empty-to-None conversions (spec.md §6).
+    stored_steps = [
+        (action_.strip(), expected or None) for action_, expected in rows if action_.strip()
+    ]
     try:
         case_form = TestCaseForm(
             name=base_values["name"],
@@ -181,26 +184,26 @@ async def create_test_case(
             team_id=_form_int(team_id),
             is_automated=base_values["is_automated"],
             jira_key=base_values["jira_key"],
-            steps=[(action_, expected) for action_, expected in rows if action_.strip()],
+            steps=stored_steps,
         )
     except ValidationError as exc:
-        form_errors = field_errors(exc)
+        context = _form_context(steps=rows, errors=field_errors(exc), **base_values)
+        return render(request, "test_cases/form.html", context, user=user, status_code=400)
 
-    if case_form is not None:
-        # The form model cannot check the database; a submitted id that does
-        # not exist or is deactivated is an error on that field, not a 500.
-        test_type = db.get(TestCaseType, case_form.type_id)
-        team = db.get(Team, case_form.team_id)
-        if test_type is None or not test_type.is_active:
-            form_errors["type_id"] = "Choose an active type."
-        if team is None or not team.is_active:
-            form_errors["team_id"] = "Choose an active team."
+    # The form model cannot check the database; a submitted id that does not
+    # exist or is deactivated is an error on that field, not a 500.
+    form_errors: dict[str, str] = {}
+    test_type = db.get(TestCaseType, case_form.type_id)
+    team = db.get(Team, case_form.team_id)
+    if test_type is None or not test_type.is_active:
+        form_errors["type_id"] = "Choose an active type."
+    if team is None or not team.is_active:
+        form_errors["team_id"] = "Choose an active team."
 
     if form_errors:
         context = _form_context(steps=rows, errors=form_errors, **base_values)
         return render(request, "test_cases/form.html", context, user=user, status_code=400)
 
-    assert case_form is not None
     create(
         db,
         name=case_form.name,
@@ -214,3 +217,20 @@ async def create_test_case(
         author=user,
     )
     return RedirectResponse(url="/test-cases", status_code=303)
+
+
+@router.get("/test-cases/step-row", response_class=HTMLResponse)
+async def step_row_fragment(request: Request, user: User = Depends(require_login)) -> HTMLResponse:
+    """One blank step row for the Add step button (iteration 5b, spec.md §7).
+
+    A fragment, not a page: rendered through the Jinja environment directly, so
+    it never touches render()'s base-template path. No CSRF (a GET that changes
+    nothing), no database access.
+    """
+    template = templates.env.get_template("test_cases/_step_row.html")
+    # position is irrelevant here: with JavaScript on, Remove deletes the DOM
+    # node and the button's value is never submitted; the display number is a
+    # CSS counter, so the server does not need to know where the row lands.
+    return HTMLResponse(
+        template.render(action="", expected_result="", position=0, show_remove=True)
+    )

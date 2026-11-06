@@ -17,8 +17,10 @@ class TestCaseForm(BaseModel):
     team_id: int
     is_automated: bool
     jira_key: str | None
-    # Parsed (action, expected_result) pairs in submitted order.
-    steps: list[tuple[str, str]]
+    # Parsed (action, expected_result) pairs in submitted order. The action is
+    # stripped and a blank expected result is None: the route converts, the
+    # model only validates (spec.md §6: expected_result is nullable).
+    steps: list[tuple[str, str | None]]
 
     @field_validator("name")
     @classmethod
@@ -60,7 +62,9 @@ class TestCaseForm(BaseModel):
 
     @field_validator("steps")
     @classmethod
-    def _at_least_one_action(cls, steps: list[tuple[str, str]]) -> list[tuple[str, str]]:
+    def _at_least_one_action(
+        cls, steps: list[tuple[str, str | None]]
+    ) -> list[tuple[str, str | None]]:
         if not any(action.strip() for action, _ in steps):
             raise ValueError("at least one step with an action is required")
         return steps

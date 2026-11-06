@@ -13,6 +13,10 @@
 
 {#- Single column in spec.md §9; field order is spec.md §6. -#}
 <form method="post" action="/test-cases" class="mt-4 max-w-2xl space-y-4">
+  {#- First child on purpose: a browser's implicit submission (Enter) sends
+      the first submit button in DOM order, and that must always be Save,
+      never Add step or Remove (iteration 5b, carry-over a). -#}
+  <button type="submit" class="hidden" aria-hidden="true" tabindex="-1">Save</button>
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
 
   {{ field("Name", "name", text_input("name", value=name, required=True), error=errors.get("name")) }}
@@ -31,11 +35,24 @@
     {% if errors.get("steps") %}
     <p class="mb-2 text-xs text-rose-600">{{ errors["steps"] }}</p>
     {% endif %}
-    <div class="space-y-2">
+    {#- data-steps is the HTMX swap target; steps-rows starts the CSS step
+        counter (app/static/css/input.css), so row numbers stay correct after
+        in-browser adds and removes. -#}
+    <div data-steps class="steps-rows space-y-2">
       {% include "test_cases/_step_rows.html" %}
     </div>
     <div class="mt-3">
-      {{ button("Add step", variant="secondary", name="action", value="add_step") }}
+      {#- Still a real submit: with JavaScript off this posts add_step and
+          the server re-renders with a row added (the 5a fallback). -#}
+      {{ button(
+        "Add step", variant="secondary", name="action", value="add_step",
+        attrs={
+          "hx-get": "/test-cases/step-row",
+          "hx-target": "[data-steps]",
+          "hx-swap": "beforeend",
+          "hx-on:click": "event.preventDefault()",
+        }
+      ) }}
     </div>
   </fieldset>
 

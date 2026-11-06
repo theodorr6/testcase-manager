@@ -7,3 +7,18 @@
 @import "tailwindcss";
 
 @plugin "@tailwindcss/forms";
+
+/* Step row numbering (iteration 5b). A CSS counter instead of the loop
+ * index: once HTMX adds and removes rows in the browser the server no
+ * longer knows the count, but the counter stays correct with no
+ * JavaScript at all. The number is cosmetic — positions are assigned
+ * server-side from field order. */
+.steps-rows {
+  counter-reset: step-row;
+}
+.steps-rows [data-step-row] {
+  counter-increment: step-row;
+}
+.steps-rows [data-step-row] .step-number::before {
+  content: counter(step-row) ".";
+}

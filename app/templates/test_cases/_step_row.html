@@ -1,0 +1,22 @@
+{#- One step row. Included per item by _step_rows.html and rendered alone by
+   GET /test-cases/step-row (iteration 5b), so it must not extend base.html.
+   `action` / `expected_result` are display values (raw, as submitted or "").
+   `position` feeds only the Remove button's value (the no-JavaScript path
+   submits it); the visible number is a CSS counter, so it stays correct when
+   rows are added or removed in the browser. `show_remove` is false on a form
+   with a single row — there is nothing to remove. -#}
+{% from "components/buttons.html" import button %}
+{% from "components/forms.html" import text_input, textarea %}
+<div data-step-row class="flex items-start gap-2">
+  <span class="step-number mt-2 w-5 text-right text-sm text-slate-500"></span>
+  <div class="grid flex-1 grid-cols-2 gap-2">
+    {{ text_input("step_action", value=action, placeholder="What to do") }}
+    {{ textarea("step_expected_result", value=expected_result, rows=2, placeholder="What should happen") }}
+  </div>
+  {% if show_remove %}
+  {{ button(
+    "Remove", variant="secondary", name="action", value="remove_step_" ~ position,
+    attrs={"hx-on:click": "event.preventDefault(); this.closest('[data-step-row]').remove()"}
+  ) }}
+  {% endif %}
+</div>

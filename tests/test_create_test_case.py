@@ -139,6 +139,62 @@ def test_empty_jira_key_stores_none(
     assert case.jira_key is None
 
 
+def test_blank_expected_result_stores_none(
+    authed_client: TestClient, db_session: Session, team: Team
+) -> None:
+    # spec.md §6: expected_result is nullable. "" and None are two
+    # representations of nothing, and IS NULL must find the blank ones.
+    _submit(
+        authed_client,
+        db_session,
+        step_action=["Enter a wrong password", "Click Sign in"],
+        step_expected_result=["", "An error message appears"],
+    )
+    (case,) = _created(db_session)
+    steps = sorted(case.steps, key=lambda step: step.position)
+    assert steps[0].expected_result is None
+    assert steps[1].expected_result == "An error message appears"
+
+
+def test_action_is_stripped_before_storing(
+    authed_client: TestClient, db_session: Session, team: Team
+) -> None:
+    _submit(
+        authed_client,
+        db_session,
+        step_action=["  Enter a wrong password  ", "Click Sign in"],
+        step_expected_result=["", "An error message appears"],
+    )
+    (case,) = _created(db_session)
+    steps = sorted(case.steps, key=lambda step: step.position)
+    assert steps[0].action == "Enter a wrong password"
+
+
+def test_implicit_submission_without_action_field_creates_case(
+    authed_client: TestClient, db_session: Session, team: Team
+) -> None:
+    # A browser's implicit submission (Enter in a field) sends no `action`
+    # field. That must mean Save, never Add step or Remove (iteration 5b,
+    # carry-over a).
+    types = {t.name: t for t in db_session.scalars(select(TestCaseType)).all()}
+    response = authed_client.post(
+        CREATE,
+        data={
+            "csrf_token": _csrf(authed_client.get(NEW).text),
+            "name": "Saved by pressing Enter",
+            "type_id": str(types["Smoke"].id),
+            "team_id": str(team.id),
+            "step_action": ["Do something"],
+            "step_expected_result": ["Something happens"],
+        },
+    )
+    assert response.status_code == 303
+    assert response.headers["location"] == "/test-cases"
+    (case,) = _created(db_session)
+    assert case.name == "Saved by pressing Enter"
+    assert len(case.steps) == 1
+
+
 # --- steps -----------------------------------------------------------------------
 
 
@@ -315,3 +371,38 @@ def test_single_row_form_offers_no_remove_button(
     assert response.text.count('name="step_action"') == 1
     assert "remove_step_" not in response.text
     assert "add_step" in response.text
+
+
+# --- iteration 5b: HTMX layer -------------------------------------------------------
+
+STEP_ROW = "/test-cases/step-row"
+
+
+def test_step_row_endpoint_requires_login(client: TestClient) -> None:
+    response = client.get(STEP_ROW)
+    assert response.status_code == 303
+    assert response.headers["location"] == "/login"
+
+
+def test_step_row_endpoint_returns_a_fragment(
+    authed_client: TestClient, db_session: Session, team: Team
+) -> None:
+    response = authed_client.get(STEP_ROW)
+    assert response.status_code == 200
+    html = response.text
+    assert html.count('name="step_action"') == 1
+    assert html.count('name="step_expected_result"') == 1
+    # A fragment, not a page: inheriting base.html is the bug this catches.
+    assert "<html" not in html
+    assert "<body" not in html
+
+
+def test_form_page_serves_vendored_htmx_and_wires_add_step(
+    authed_client: TestClient, db_session: Session, team: Team
+) -> None:
+    html = authed_client.get(NEW).text
+    # Vendored, not a CDN: the script comes from /static.
+    assert 'src="/static/js/htmx.min.js"' in html
+    assert "cdn" not in html.lower()
+    assert 'hx-get="/test-cases/step-row"' in html
+    assert 'hx-swap="beforeend"' in html

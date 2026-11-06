@@ -8,8 +8,11 @@
 inline-flex items-center rounded-lg px-3 py-1.5 text-sm font-semibold shadow-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none {{ styles }}
 {%- endmacro %}
 
-{% macro button(label, variant="primary", type="submit", name=None, value=None) -%}
-<button type="{{ type }}" {% if name %}name="{{ name }}" {% endif %}{% if value is not none %}value="{{ value }}" {% endif %}class="{{ _button_classes(variant) }}">
+{#- `attrs` carries behavioural (non-styling) attributes such as HTMX's
+    hx-* wiring: the classes stay here in the macro, the behaviour is named
+    at the call site. -#}
+{% macro button(label, variant="primary", type="submit", name=None, value=None, attrs=None) -%}
+<button type="{{ type }}" {% if name %}name="{{ name }}" {% endif %}{% if value is not none %}value="{{ value }}" {% endif %}{% for key, val in (attrs or {}).items() %}{{ key }}="{{ val }}" {% endfor %}class="{{ _button_classes(variant) }}">
   {{ label }}
 </button>
 {%- endmacro %}
