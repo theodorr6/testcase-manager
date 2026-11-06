@@ -11,8 +11,10 @@ block w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm tex
 <textarea name="{{ name }}" id="{{ name }}" rows="{{ rows }}" placeholder="{{ placeholder }}" class="{{ _control_classes() }}">{{ value }}</textarea>
 {%- endmacro %}
 
-{% macro select(name, options, selected=None) -%}
-<select name="{{ name }}" id="{{ name }}" class="{{ _control_classes() }}">
+{#- attrs carries behavioural (non-styling) attributes such as hx-get, the
+    same pattern as the button macro (iteration 5b); styling stays here. -#}
+{% macro select(name, options, selected=None, attrs={}) -%}
+<select name="{{ name }}" id="{{ name }}"{% for key, value in attrs.items() %} {{ key }}="{{ value }}"{% endfor %} class="{{ _control_classes() }}">
   {% for value, label in options %}
   {#- Compare as strings: query params and form posts arrive as str, and an un-coerced int id would never match, silently leaving nothing selected. -#}
   <option value="{{ value }}" {% if selected is not none and value|string == selected|string %}selected{% endif %}>{{ label }}</option>

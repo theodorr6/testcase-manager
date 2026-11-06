@@ -6,6 +6,7 @@ from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, Uni
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
+from app.models.folder import Folder
 from app.models.team import Team
 from app.models.test_case_type import TestCaseType
 from app.models.user import User
@@ -24,6 +25,11 @@ class TestCase(Base):
     team_id: Mapped[int] = mapped_column(ForeignKey("teams.id"), nullable=False, index=True)
     is_automated: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
     jira_key: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    # SET NULL is the feature, not an implementation detail: deleting a
+    # folder unfies its cases rather than deleting them (spec.md §6).
+    folder_id: Mapped[int | None] = mapped_column(
+        ForeignKey("folders.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     author_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
     updated_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
@@ -39,6 +45,9 @@ class TestCase(Base):
     # Two columns point at users.id, so SQLAlchemy needs the path told to it.
     type: Mapped[TestCaseType] = relationship()
     team: Mapped[Team] = relationship()
+    # overlaps silences SQLAlchemy's column-copy warning: Folder.cases and
+    # TestCase.folder both write test_cases.folder_id, which is intended.
+    folder: Mapped[Folder | None] = relationship(overlaps="cases")
     author: Mapped[User] = relationship(foreign_keys=[author_id])
     updated_by: Mapped[User | None] = relationship(foreign_keys=[updated_by_id])
     steps: Mapped[list["TestStep"]] = relationship(

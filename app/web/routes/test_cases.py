@@ -14,10 +14,12 @@ from starlette.datastructures import FormData, QueryParams
 
 from app.core.config import get_settings
 from app.db.session import get_db
+from app.models.folder import Folder
 from app.models.team import Team
 from app.models.test_case import TestCase, TestStep
 from app.models.test_case_type import TestCaseType
 from app.models.user import User
+from app.services import folders as folders_service
 from app.services.test_cases import create, delete, get, search, update
 from app.web.deps import require_csrf, require_login
 from app.web.forms import TestCaseForm, field_errors
@@ -111,6 +113,33 @@ def _with_selected(
     return options + [(row.id, row.name)]
 
 
+# The display term is vocabulary (GLOSSARY.md): a case with no folder.
+UNFILED_LABEL = "\u2014 Unfiled \u2014"
+
+
+def _folder_options(
+    db: Session, team_id: int | None, current_case: TestCase | None = None
+) -> list[tuple[int | str, str]]:
+    """Folder select options for the create/edit form: Unfiled first, then the
+    team's folders (11a, section 5).
+
+    Without JavaScript the select cannot reload when the team changes, so an
+    unknown or inactive team offers Unfiled alone. An edit keeps the case's own
+    folder selectable when its team has since gone inactive: the alternative is
+    a select with nothing selected, which posts the first option and silently
+    changes the case (the same trap the 8a team/type options avoid).
+    """
+    options: list[tuple[int | str, str]] = [("", UNFILED_LABEL)]
+    team = db.get(Team, team_id) if team_id is not None else None
+    if team is not None and team.is_active:
+        options += [(f.id, f.name) for f in folders_service.list_for_team(db, team_id)]
+    elif current_case is not None and current_case.folder_id is not None:
+        folder = db.get(Folder, current_case.folder_id)
+        if folder is not None:
+            options.append((folder.id, folder.name))
+    return options
+
+
 def _pair_steps(form: FormData) -> list[tuple[str, str]]:
     """Pair step_action / step_expected_result by position.
 
@@ -149,6 +178,7 @@ def _parse_form(form: FormData) -> tuple[dict[str, object], list[tuple[str, str]
         description=str(form.get("description", "")),
         type_id=type_id or None,
         team_id=team_id or None,
+        folder_id=str(form.get("folder_id", "")) or None,
         is_automated=form.get("is_automated") is not None,
         jira_key=str(form.get("jira_key", "")),
     )
@@ -184,6 +214,7 @@ def _form_context(
     errors: dict[str, str],
     types: list[tuple[int, str]],
     teams: list[tuple[int, str]],
+    folders: list[tuple[int | str, str]],
     form_action: str,
     heading: str,
     cancel_href: str,
@@ -199,6 +230,7 @@ def _form_context(
         "errors": errors,
         "types": types,
         "teams": teams,
+        "folders": folders,
         "form_action": form_action,
         "heading": heading,
         "cancel_href": cancel_href,
@@ -233,6 +265,7 @@ def _validate_submission(
             description=str(base_values["description"]),
             type_id=_form_int(base_values["type_id"]),
             team_id=_form_int(base_values["team_id"]),
+            folder_id=_form_int(base_values["folder_id"]),
             is_automated=bool(base_values["is_automated"]),
             jira_key=str(base_values["jira_key"]),
             steps=_stored_steps(rows),
@@ -251,6 +284,14 @@ def _validate_submission(
         not team.is_active and team.id != (current_case.team_id if current_case else None)
     ):
         form_errors["team_id"] = "Choose an active team."
+    if case_form.folder_id is not None:
+        folder = db.get(Folder, case_form.folder_id)
+        # The check the browser cannot do: a folder that does not belong to
+        # the submitted team is a field error, not a saved wrong pairing
+        # (11a, section 5). HTMX reloading the options is the courtesy; this
+        # is the rule.
+        if folder is None or folder.team_id != case_form.team_id:
+            form_errors["folder_id"] = "Choose a folder that belongs to the team."
     return case_form, form_errors
 
 
@@ -273,6 +314,9 @@ def _process_submission(
     # save on an edit keeps the case's inactive team/type selectable too.
     types, teams = _form_options(db, current_case)
     base_values, rows = _parse_form(form)
+    # Folder options follow the submitted team, not the old one: an add-step
+    # re-render after a team change must not offer the old team's folders.
+    folders = _folder_options(db, base_values["team_id"], current_case)
     row_action_rows = _rows_after_row_action(form.get("action"), rows)
     if row_action_rows is not None:
         return render(
@@ -284,6 +328,7 @@ def _process_submission(
                 errors={},
                 types=types,
                 teams=teams,
+                folders=folders,
                 form_action=form_action,
                 heading=heading,
                 cancel_href=cancel_href,
@@ -303,6 +348,7 @@ def _process_submission(
                 errors=form_errors,
                 types=types,
                 teams=teams,
+                folders=folders,
                 form_action=form_action,
                 heading=heading,
                 cancel_href=cancel_href,
@@ -374,6 +420,7 @@ async def new_test_case(
             description="",
             type_id=None,
             team_id=None,
+            folder_id=None,
             is_automated=False,
             jira_key="",
         ),
@@ -381,6 +428,7 @@ async def new_test_case(
         errors={},
         types=types,
         teams=teams,
+        folders=_folder_options(db, None),
         form_action="/test-cases",
         heading="New test case",
         cancel_href="/test-cases",
@@ -415,6 +463,7 @@ async def create_test_case(
         team_id=result.team_id,
         is_automated=result.is_automated,
         jira_key=result.jira_key,
+        folder_id=result.folder_id,
         steps=result.steps,
         author=user,
     )
@@ -547,6 +596,7 @@ async def edit_test_case(
             description=case.description or "",
             type_id=case.type_id,
             team_id=case.team_id,
+            folder_id=case.folder_id,
             is_automated=case.is_automated,
             jira_key=case.jira_key or "",
         ),
@@ -555,6 +605,7 @@ async def edit_test_case(
         errors={},
         types=types,
         teams=teams,
+        folders=_folder_options(db, case.team_id, case),
         form_action=f"/test-cases/{case_id}",
         heading=f"Edit TC-{case_id}",
         cancel_href=f"/test-cases/{case_id}",
@@ -593,6 +644,7 @@ async def update_test_case(
         team_id=result.team_id,
         is_automated=result.is_automated,
         jira_key=result.jira_key,
+        folder_id=result.folder_id,
         steps=result.steps,
         editor=user,
     )

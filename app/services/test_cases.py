@@ -68,6 +68,7 @@ def create(
     team_id: int,
     is_automated: bool,
     jira_key: str | None,
+    folder_id: int | None,
     steps: Sequence[tuple[str, str | None]],
     author: User,
 ) -> TestCase:
@@ -75,6 +76,8 @@ def create(
 
     Takes plain arguments rather than a form model so services/ stays free of
     anything web-shaped (spec.md §5); the route unpacks the validated form.
+    folder_id is optional: a case with no folder is Unfiled (spec.md §6),
+    and it must belong to team_id — the route checks that.
     Steps arrive in submitted order and are numbered 1..n here: the unique
     (test_case_id, position) pair needs contiguous positions, and a gap would
     break the display order (spec.md §6).
@@ -87,6 +90,7 @@ def create(
         team_id=team_id,
         is_automated=is_automated,
         jira_key=jira_key,
+        folder_id=folder_id,
         author_id=author.id,
         updated_by_id=author.id,
         steps=_numbered_steps(steps),
@@ -119,6 +123,7 @@ def get(db: Session, case_id: int) -> TestCase | None:
             selectinload(TestCase.author),
             selectinload(TestCase.updated_by),
             selectinload(TestCase.steps),
+            selectinload(TestCase.folder),
         )
         .where(TestCase.id == case_id)
     )
@@ -136,6 +141,7 @@ def update(
     team_id: int,
     is_automated: bool,
     jira_key: str | None,
+    folder_id: int | None,
     steps: Sequence[tuple[str, str | None]],
     editor: User,
 ) -> TestCase:
@@ -156,6 +162,12 @@ def update(
     case.team_id = team_id
     case.is_automated = is_automated
     case.jira_key = jira_key
+    if team_id != case.team_id:
+        # A folder belongs to one team, so a changed team means the old
+        # folder is wrong. Clear it rather than match by name: simpler, and
+        # the user sees what they are getting (11a, section 5).
+        folder_id = None
+    case.folder_id = folder_id
     case.steps.clear()
     db.flush()
     case.steps = _numbered_steps(steps)

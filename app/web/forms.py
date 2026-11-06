@@ -19,6 +19,9 @@ class TestCaseForm(BaseModel):
     description: str | None
     type_id: int
     team_id: int
+    # Optional: a case with no folder is Unfiled (spec.md §6). It must
+    # belong to team_id — the route checks that against the database.
+    folder_id: int | None
     is_automated: bool
     jira_key: str | None
     # Parsed (action, expected_result) pairs in submitted order. The action is
@@ -190,6 +193,25 @@ class TestCaseTypeForm(BaseModel):
         return _managed_list_name(value)
 
 
+class FolderForm(BaseModel):
+    """The add/rename forms on /folders (iteration 11a, spec.md §6).
+
+    120 characters: folders.name is str(120), not the 80 of teams and types.
+    """
+
+    name: str
+
+    @field_validator("name")
+    @classmethod
+    def _name(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("required")
+        if len(value) > 120:
+            raise ValueError("name must be 120 characters or fewer")
+        return value
+
+
 def field_errors(validation_error: ValidationError) -> dict[str, str]:
     """A ValidationError as {field name: first message}, for the template.
 
@@ -209,6 +231,7 @@ def field_errors(validation_error: ValidationError) -> dict[str, str]:
                     "name": "Name",
                     "type_id": "Type",
                     "team_id": "Team",
+                    "folder_id": "Folder",
                     "username": "Username",
                     "password": "Password",
                     "password_confirm": "Password confirmation",

@@ -21,6 +21,13 @@
 <div class="mt-3 flex flex-wrap items-center gap-2">
   {{ badge(case.type.name) }}
   {{ badge(case.team.name) }}
+  {#- Unfiled is the display term for a case with no folder, not a real folder
+      (GLOSSARY.md). -#}
+  {% if case.folder %}
+  {{ badge(case.folder.name) }}
+  {% else %}
+  {{ badge("Unfiled") }}
+  {% endif %}
   {% if case.is_automated %}
   {{ badge("Automated", variant="positive") }}
   {% else %}

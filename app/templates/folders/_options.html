@@ -1,0 +1,6 @@
+{#- HTMX fragment: the folder <select> for one team and nothing else. Rendered
+    through the Jinja environment directly, never through render()'s
+    base-template path (the same discipline as test_cases/_step_row.html,
+    iteration 5b). -#}
+{% from "components/forms.html" import select %}
+{{ select("folder_id", options) }}

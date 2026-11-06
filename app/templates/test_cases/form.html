@@ -24,7 +24,12 @@
   {{ field("Prerequisites", "prerequisites", textarea("prerequisites", value=prerequisites, rows=2), error=errors.get("prerequisites")) }}
   {{ field("Description", "description", textarea("description", value=description, rows=4), error=errors.get("description")) }}
   {{ field("Type", "type_id", select("type_id", types, selected=type_id), error=errors.get("type_id")) }}
-  {{ field("Team", "team_id", select("team_id", teams, selected=team_id), error=errors.get("team_id")) }}
+  {#- hx-trigger="change": the team select's default trigger is change, but
+      the task spells it out — a folder belongs to one team, so the old team's
+      folders are wrong the instant the team changes. outerHTML replaces the
+      folder select node itself, keeping its label and error (11a, section 5). -#}
+  {{ field("Team", "team_id", select("team_id", teams, selected=team_id, attrs={"hx-get": "/folders/options", "hx-trigger": "change", "hx-target": "#folder_id", "hx-swap": "outerHTML"}), error=errors.get("team_id")) }}
+  {{ field("Folder", "folder_id", select("folder_id", folders, selected=folder_id), error=errors.get("folder_id")) }}
 
   <div>
     {{ checkbox("is_automated", "Covered by an automated test", checked=is_automated) }}

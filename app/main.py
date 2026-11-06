@@ -15,7 +15,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from starlette.types import Message, Receive, Scope, Send
 
 from app.core.config import get_settings
-from app.web.routes import admin, auth, design, test_cases
+from app.web.routes import admin, auth, design, folders, test_cases
 from app.web.templates import render
 
 # Resolved from __file__ so the server works from any working directory.
@@ -103,6 +103,7 @@ def create_app() -> FastAPI:
     app.include_router(design.router)
     app.include_router(auth.router)
     app.include_router(admin.router)
+    app.include_router(folders.router)
     app.include_router(test_cases.router)
     logging.getLogger(__name__).info("starting app (env=%s)", settings.ENV)
 
