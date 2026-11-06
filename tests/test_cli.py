@@ -37,11 +37,12 @@ def test_create_user_reads_password_from_stdin_without_prompting(
 
 
 def test_create_user_stdin_strips_the_trailing_newline(db_session: Session, monkeypatch) -> None:
-    monkeypatch.setattr(sys, "stdin", io.StringIO("trailing\n"))
+    # 12+ characters: the password minimum (spec.md §8, iteration 9a).
+    monkeypatch.setattr(sys, "stdin", io.StringIO("trailing-newline\n"))
     monkeypatch.setattr(cli, "SessionLocal", lambda: db_session)
 
     cli.main(["create-user", "--username", "cli_trim", "--name", "CLI Trim", "--password-stdin"])
 
     user = get_by_username(db_session, "cli_trim")
     assert user is not None
-    assert verify_password(user.password_hash, "trailing")
+    assert verify_password(user.password_hash, "trailing-newline")

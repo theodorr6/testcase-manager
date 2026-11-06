@@ -1,0 +1,30 @@
+# The whole deployment target: this file, the Caddyfile (or nginx) and a
+# .env copied from .env.example. See README.md → Deployment.
+services:
+  tcm:
+    build: .
+    image: tcm:local
+    env_file: .env
+    ports:
+      # localhost only: the app is reachable only through the reverse proxy,
+      # never directly from the network.
+      - "127.0.0.1:8000:8000"
+    volumes:
+      # Named volumes, so the SQLite file (and its backups) survive
+      # `docker compose down` and image rebuilds. Getting this wrong loses
+      # every test case on the next deploy, and the symptom is an empty app,
+      # not an error.
+      - tcm_data:/data
+      - tcm_backups:/backups
+    restart: unless-stopped
+    healthcheck:
+      # The slim image has no curl; python is guaranteed to be present.
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+volumes:
+  tcm_data:
+  tcm_backups:

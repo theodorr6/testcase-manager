@@ -5,7 +5,7 @@ from collections.abc import Sequence
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.core.security import hash_password, verify_password
+from app.core.security import hash_password, validate_password, verify_password
 from app.models.user import User
 
 # Hashed once at import. When the username is unknown we still pay the full
@@ -57,6 +57,7 @@ def authenticate(db: Session, username: str, password: str) -> User | None:
 def create_user(
     db: Session, username: str, full_name: str, password: str, is_admin: bool = False
 ) -> User:
+    validate_password(password)
     username = username.lower()
     if existing := _existing_username(db, username):
         raise DuplicateUsernameError(existing.username)
@@ -125,6 +126,7 @@ def update_user(
 
 
 def set_password(db: Session, user: User, *, password: str) -> User:
+    validate_password(password)
     user.password_hash = hash_password(password)
     db.commit()
     db.refresh(user)

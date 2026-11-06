@@ -12,6 +12,7 @@ import logging
 import sys
 from collections.abc import Sequence
 
+from app.core.security import PasswordTooShortError
 from app.db.session import SessionLocal
 from app.services.users import create_user, get_by_username, set_password
 
@@ -35,7 +36,13 @@ def _create_user(username: str, name: str, admin: bool, password_stdin: bool) ->
             if password != confirm:
                 log.info("Passwords do not match; nothing created.")
                 return
-        user = create_user(db, username, name, password, is_admin=admin)
+        try:
+            user = create_user(db, username, name, password, is_admin=admin)
+        except PasswordTooShortError as exc:
+            # The rule is enforced in the service (iteration 9a); the CLI
+            # reports it as a clean log line, like its other refusals.
+            log.info("%s; nothing created.", exc)
+            return
         # Never log the password or its hash — only what was created.
         log.info(
             "Created user %s (%s)%s",
@@ -62,7 +69,11 @@ def _reset_password(username: str, password_stdin: bool) -> None:
             if password != confirm:
                 log.info("Passwords do not match; nothing changed.")
                 return
-        set_password(db, user, password=password)
+        try:
+            set_password(db, user, password=password)
+        except PasswordTooShortError as exc:
+            log.info("%s; nothing changed.", exc)
+            return
         # Never log the password or its hash — only whose password moved.
         log.info("Password reset for %s.", user.username)
     finally:

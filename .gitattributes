@@ -1,0 +1,6 @@
+# These must keep LF endings even on Windows checkouts (core.autocrlf):
+# a CRLF shebang line breaks docker-entrypoint.sh, and the builder does not
+# like a CRLF Dockerfile.
+*.sh text eol=lf
+Dockerfile text eol=lf
+docker-compose.yml text eol=lf

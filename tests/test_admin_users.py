@@ -277,8 +277,9 @@ def test_create_duplicate_username_renders_error_and_creates_nothing(
             data={
                 "username": attempt,
                 "full_name": "Alice Again",
-                "password": "pw-one",
-                "password_confirm": "pw-one",
+                # 12+ characters so the password minimum doesn't fire first.
+                "password": "pw-one-two-three",
+                "password_confirm": "pw-one-two-three",
                 "csrf_token": _token(admin_client),
             },
         )
@@ -545,26 +546,26 @@ def test_unknown_user_id_returns_404(admin_client: TestClient) -> None:
 
 
 def test_cli_reset_password_stdin_changes_the_password(db_session: Session, monkeypatch) -> None:
-    target = create_user(db_session, "cli_reset", "CLI Reset", "old-pw")
+    target = create_user(db_session, "cli_reset", "CLI Reset", "old-password")
 
     def _no_prompts(*_args, **_kwargs) -> str:
         raise AssertionError("getpass must not be called with --password-stdin")
 
-    monkeypatch.setattr(sys, "stdin", io.StringIO("new-pw\n"))
+    monkeypatch.setattr(sys, "stdin", io.StringIO("new-password\n"))
     monkeypatch.setattr(cli.getpass, "getpass", _no_prompts)
     monkeypatch.setattr(cli, "SessionLocal", lambda: db_session)
 
     cli.main(["reset-password", "--username", "CLI_reset", "--password-stdin"])
 
     db_session.expire_all()
-    assert verify_password(target.password_hash, "new-pw")
-    assert not verify_password(target.password_hash, "old-pw")
+    assert verify_password(target.password_hash, "new-password")
+    assert not verify_password(target.password_hash, "old-password")
 
 
 def test_cli_reset_password_unknown_username_is_a_clean_message(
     db_session: Session, monkeypatch, caplog
 ) -> None:
-    monkeypatch.setattr(sys, "stdin", io.StringIO("new-pw\n"))
+    monkeypatch.setattr(sys, "stdin", io.StringIO("new-password\n"))
     monkeypatch.setattr(cli, "SessionLocal", lambda: db_session)
 
     with caplog.at_level(logging.INFO, logger="app.cli"):

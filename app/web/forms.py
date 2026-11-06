@@ -10,6 +10,8 @@ import re
 
 from pydantic import BaseModel, ValidationError, ValidationInfo, field_validator
 
+from app.core.security import validate_password
+
 
 class TestCaseForm(BaseModel):
     name: str
@@ -142,6 +144,9 @@ class UserCreateForm(UserForm):
     def _password(cls, value: str) -> str:
         if not value:
             raise ValueError("required")
+        # The rule itself lives in core.security: the forms add the empty
+        # check, the message and the field it lands on come from there.
+        validate_password(value)
         return value
 
     @field_validator("password_confirm")
@@ -165,6 +170,7 @@ class PasswordForm(BaseModel):
     def _password(cls, value: str) -> str:
         if not value:
             raise ValueError("required")
+        validate_password(value)
         return value
 
     @field_validator("password_confirm")
@@ -223,6 +229,10 @@ def field_errors(validation_error: ValidationError) -> dict[str, str]:
         field = next((loc for loc in error["loc"] if isinstance(loc, str)), "form")
         message = error["msg"].removeprefix("Value error, ")
         if field not in errors:
+            # "required" renders as "<Label> is required."; every other
+            # message is shown as written, capitalising only if it does not
+            # already start with a capital (shared validators such as the
+            # password rule return ready-to-show sentences).
             if message.lower() == "required":
                 label = {
                     "name": "Name",
@@ -235,6 +245,6 @@ def field_errors(validation_error: ValidationError) -> dict[str, str]:
                 }.get(field, field)
                 message = f"{label} is required."
             else:
-                message = message.capitalize()
+                message = message if message[0].isupper() else message.capitalize()
             errors[field] = message
     return errors

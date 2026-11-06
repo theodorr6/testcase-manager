@@ -1,0 +1,17 @@
+# Default reverse proxy: Caddy, for a VPS that has a public DNS name.
+# Caddy obtains and renews TLS certificates automatically — there is nothing
+# else to configure.
+#
+# The app's port is published to 127.0.0.1 only (docker-compose.yml), so
+# traffic reaches the app only through this proxy. That is why the
+# X-Forwarded-Proto header set here is the one uvicorn trusts (see the
+# --forwarded-allow-ips comment in the Dockerfile).
+#
+# Replace tcm.example.com with the app's name. If the VPS has no public DNS
+# name (VPN-only), automatic certificates will not work — see README.md →
+# TLS and the cookie trap.
+tcm.example.com {
+	reverse_proxy 127.0.0.1:8000 {
+		header_up X-Forwarded-Proto {scheme}
+	}
+}
