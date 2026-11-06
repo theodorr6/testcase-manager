@@ -1,18 +1,24 @@
-"""Test case routes (spec.md §7). List, create, detail, edit, delete."""
+"""Test case routes (spec.md §7). List, filter, search, CSV, create, detail, edit, delete."""
+
+import csv
+import io
+from datetime import date
+from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, RedirectResponse
 from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
-from starlette.datastructures import FormData
+from starlette.datastructures import FormData, QueryParams
 
 from app.core.config import get_settings
 from app.db.session import get_db
 from app.models.team import Team
+from app.models.test_case import TestCase, TestStep
 from app.models.test_case_type import TestCaseType
 from app.models.user import User
-from app.services.test_cases import create, delete, get, list_all, update
+from app.services.test_cases import create, delete, get, search, update
 from app.web.deps import require_csrf, require_login
 from app.web.forms import TestCaseForm, field_errors
 from app.web.templates import render, templates
@@ -33,6 +39,76 @@ def _active_options(db: Session) -> tuple[list[tuple[int, str]], list[tuple[int,
     ).all()
     teams = db.scalars(select(Team).where(Team.is_active.is_(True)).order_by(Team.name)).all()
     return [(t.id, t.name) for t in types], [(t.id, t.name) for t in teams]
+
+
+def _form_options(
+    db: Session, current_case: TestCase | None = None
+) -> tuple[list[tuple[int, str]], list[tuple[int, str]]]:
+    """Form select options: the active rows, plus the case's own inactive one.
+
+    The edit form of a case whose team (or type) has since been deactivated
+    must still carry that row, marked: without it the select has no selected
+    option, and a browser posts whatever option is first — saving the edit
+    would silently reassign the case to another team (iteration 8a, section 4).
+    """
+    types, teams = _active_options(db)
+    if current_case is None:
+        return types, teams
+    for options, case_id, model in (
+        (types, current_case.type_id, TestCaseType),
+        (teams, current_case.team_id, Team),
+    ):
+        if case_id in {value for value, _ in options}:
+            continue
+        row = db.get(model, case_id)
+        if row is not None:
+            options.append((row.id, f"{row.name} (inactive)"))
+    return types, teams
+
+
+def _filters_from_query(
+    params: QueryParams,
+) -> tuple[str | None, int | None, int | None, bool | None]:
+    """(q, type_id, team_id, automated) from the list page's query string.
+
+    Broken values degrade to absent rather than raising: these parameters
+    arrive from URLs someone may have edited or bookmarked, and a broken
+    link should show an unfiltered list, not an error page (section 2).
+    """
+
+    def _as_int(name: str) -> int | None:
+        raw = params.get(name)
+        try:
+            return int(raw) if raw else None
+        except ValueError:
+            return None
+
+    automated = {"true": True, "false": False}.get(params.get("automated") or "")
+    return params.get("q"), _as_int("type_id"), _as_int("team_id"), automated
+
+
+# The automated select's rows: the query value is a string, and absent is "".
+AUTOMATED_OPTIONS = [("", "Any"), ("true", "Automated"), ("false", "Manual")]
+
+
+def _with_selected(
+    options: list[tuple[int, str]],
+    selected_id: int | None,
+    db: Session,
+    model: type[Team] | type[TestCaseType],
+) -> list[tuple[int, str]]:
+    """The active options, plus the selected row if it has since gone inactive.
+
+    A filter on a row that was later deactivated must keep showing itself:
+    dropping it from the select would silently reset the filter to "Any" the
+    moment the form is submitted again (section 2).
+    """
+    if selected_id is None or any(value == selected_id for value, _ in options):
+        return options
+    row = db.get(model, selected_id)
+    if row is None:
+        return options
+    return options + [(row.id, row.name)]
 
 
 def _pair_steps(form: FormData) -> list[tuple[str, str]]:
@@ -133,11 +209,16 @@ def _validate_submission(
     db: Session,
     base_values: dict[str, object],
     rows: list[tuple[str, str]],
+    current_case: TestCase | None = None,
 ) -> tuple[TestCaseForm | None, dict[str, str]]:
     """A validated form, or the field errors that block it.
 
     The form model cannot check the database; a submitted id that does not
-    exist or is deactivated is an error on that field, not a 500.
+    exist or is deactivated is an error on that field, not a 500. Exception:
+    an edit may keep the case's own deactivated team or type — that is the
+    "save without touching the labels" path, and rejecting it (or letting the
+    form post a different row) would corrupt the label (iteration 8a,
+    section 4).
     """
 
     def _form_int(value: str | None) -> int | None:
@@ -162,9 +243,13 @@ def _validate_submission(
     form_errors: dict[str, str] = {}
     test_type = db.get(TestCaseType, case_form.type_id)
     team = db.get(Team, case_form.team_id)
-    if test_type is None or not test_type.is_active:
+    if test_type is None or (
+        not test_type.is_active and test_type.id != (current_case.type_id if current_case else None)
+    ):
         form_errors["type_id"] = "Choose an active type."
-    if team is None or not team.is_active:
+    if team is None or (
+        not team.is_active and team.id != (current_case.team_id if current_case else None)
+    ):
         form_errors["team_id"] = "Choose an active team."
     return case_form, form_errors
 
@@ -178,12 +263,15 @@ def _process_submission(
     form_action: str,
     heading: str,
     cancel_href: str,
+    current_case: TestCase | None = None,
 ) -> Response | TestCaseForm:
     """Everything POST /test-cases and POST /test-cases/{id} share, up to the
     write: a re-rendered form when the submission was a row action or failed
     validation, otherwise the validated form ready to create or update.
     """
-    types, teams = _active_options(db)
+    # Re-renders need the same options as the initial edit GET, so a failed
+    # save on an edit keeps the case's inactive team/type selectable too.
+    types, teams = _form_options(db, current_case)
     base_values, rows = _parse_form(form)
     row_action_rows = _rows_after_row_action(form.get("action"), rows)
     if row_action_rows is not None:
@@ -202,7 +290,7 @@ def _process_submission(
             ),
             user=user,
         )
-    case_form, form_errors = _validate_submission(db, base_values, rows)
+    case_form, form_errors = _validate_submission(db, base_values, rows, current_case)
     # form_errors alone does not imply case_form is None: the database-checked
     # errors (deactivated type/team) arrive with an otherwise valid form.
     if case_form is None or form_errors:
@@ -233,13 +321,41 @@ async def list_page(
     db: Session = Depends(get_db),
     user: User = Depends(require_login),
 ) -> HTMLResponse:
-    cases = list_all(db)
+    q, type_id, team_id, automated = _filters_from_query(request.query_params)
+    cases = search(db, q=q, type_id=type_id, team_id=team_id, automated=automated)
+    type_options, team_options = _active_options(db)
+    # The filter selects carry a blank "Any" row, and an inactive row that is
+    # currently selected stays selectable so the filter cannot reset itself.
+    type_options = [("", "Any")] + _with_selected(type_options, type_id, db, TestCaseType)
+    team_options = [("", "Any")] + _with_selected(team_options, team_id, db, Team)
+    export_params = {
+        "q": (q or "").strip(),
+        "type_id": "" if type_id is None else str(type_id),
+        "team_id": "" if team_id is None else str(team_id),
+        "automated": "" if automated is None else str(automated).lower(),
+    }
+    query_string = urlencode({k: v for k, v in export_params.items() if v})
     # The template may not read settings itself (spec.md §10); the Jira base
     # URL is passed in so the cell can link or plain-text per spec §6.
     return render(
         request,
         "test_cases/list.html",
-        {"cases": cases, "jira_base_url": get_settings().JIRA_BASE_URL},
+        {
+            "cases": cases,
+            "jira_base_url": get_settings().JIRA_BASE_URL,
+            "q": q or "",
+            "type_id": "" if type_id is None else str(type_id),
+            "team_id": "" if team_id is None else str(team_id),
+            "automated": "" if automated is None else str(automated).lower(),
+            "type_options": type_options,
+            "team_options": team_options,
+            "automated_options": AUTOMATED_OPTIONS,
+            "export_url": "/test-cases/export.csv" + (f"?{query_string}" if query_string else ""),
+            "is_filtered": bool((q or "").strip())
+            or type_id is not None
+            or team_id is not None
+            or automated is not None,
+        },
         user=user,
     )
 
@@ -325,6 +441,73 @@ async def step_row_fragment(request: Request, user: User = Depends(require_login
     )
 
 
+@router.get("/test-cases/export.csv")
+async def export_csv(
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_login),
+) -> Response:
+    """The current filter as a CSV download (section 4).
+
+    Registered before /test-cases/{case_id}: in registration order, the
+    literal path must not be tried as an int id (the symptom is a 422).
+    Honours the same query parameters as the list page, so what downloads
+    is what is on screen. No matches is a header-row-only file with a 200,
+    not a 404 and not an empty body.
+
+    Encoded as utf-8-sig: Excel on Windows misreads plain UTF-8 and mangles
+    non-ASCII characters; the BOM is what makes it open correctly.
+    """
+    q, type_id, team_id, automated = _filters_from_query(request.query_params)
+    cases = search(db, q=q, type_id=type_id, team_id=team_id, automated=automated)
+    buffer = io.StringIO()
+    writer = csv.writer(buffer)
+    writer.writerow(
+        [
+            "ID",
+            "Name",
+            "Type",
+            "Team",
+            "Automated",
+            "Jira Key",
+            "Prerequisites",
+            "Description",
+            "Steps",
+        ]
+    )
+    for case in cases:
+        # Steps flatten into one cell: one line per step, "n. action → expected",
+        # a step with no expected result showing the action alone.
+        steps = "\n".join(
+            _step_line(position, step) for position, step in enumerate(case.steps, start=1)
+        )
+        writer.writerow(
+            [
+                f"TC-{case.id}",
+                case.name,
+                case.type.name,
+                case.team.name,
+                "Yes" if case.is_automated else "No",
+                case.jira_key or "",
+                case.prerequisites or "",
+                case.description or "",
+                steps,
+            ]
+        )
+    filename = f"test-cases-{date.today().isoformat()}.csv"
+    return Response(
+        content=buffer.getvalue().encode("utf-8-sig"),
+        media_type="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+def _step_line(position: int, step: TestStep) -> str:
+    if step.expected_result:
+        return f"{position}. {step.action} → {step.expected_result}"
+    return f"{position}. {step.action}"
+
+
 def _require_case(db: Session, case_id: int):
     case = get(db, case_id)
     if case is None:
@@ -356,7 +539,7 @@ async def edit_test_case(
     user: User = Depends(require_login),
 ) -> HTMLResponse:
     case = _require_case(db, case_id)
-    types, teams = _active_options(db)
+    types, teams = _form_options(db, case)
     context = _form_context(
         base_values=dict(
             name=case.name,
@@ -396,6 +579,7 @@ async def update_test_case(
         form_action=f"/test-cases/{case_id}",
         heading=f"Edit TC-{case_id}",
         cancel_href=f"/test-cases/{case_id}",
+        current_case=case,
     )
     if isinstance(result, Response):
         return result

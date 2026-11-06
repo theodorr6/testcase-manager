@@ -10,7 +10,7 @@ from pydantic import ValidationError
 from starlette.middleware.sessions import SessionMiddleware
 
 from app.core.config import get_settings
-from app.web.routes import auth, design, test_cases
+from app.web.routes import admin, auth, design, test_cases
 
 # Resolved from __file__ so the server works from any working directory.
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -37,6 +37,7 @@ def create_app() -> FastAPI:
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
     app.include_router(design.router)
     app.include_router(auth.router)
+    app.include_router(admin.router)
     app.include_router(test_cases.router)
     logging.getLogger(__name__).info("starting app (env=%s)", settings.ENV)
 

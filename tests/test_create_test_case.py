@@ -388,6 +388,22 @@ def test_single_row_form_offers_no_remove_button(
     assert "add_step" in response.text
 
 
+def test_add_step_and_remove_buttons_skip_browser_validation(authed_client: TestClient) -> None:
+    # Iteration 7, carry-over a: these buttons do not save, so they must not
+    # run the form's constraint validation (the required Name field blocked
+    # them with JavaScript disabled). Weak test — it asserts the attribute,
+    # not the browser behaviour; the real check is manual. Moved here from
+    # test_test_cases.py (iteration 8a, carry-over b): it exercises the form
+    # page, and the other file covers the list.
+    html = authed_client.get(NEW).text
+    add = re.search(r'<button[^>]*value="add_step"[^>]*>', html)
+    assert add, "Add step button missing"
+    assert "formnovalidate" in add.group(0)
+    removes = re.findall(r'<button[^>]*value="remove_step_\d+"[^>]*>', html)
+    assert len(removes) == 3
+    assert all("formnovalidate" in row for row in removes)
+
+
 # --- iteration 5b: HTMX layer -------------------------------------------------------
 
 STEP_ROW = "/test-cases/step-row"

@@ -1,4 +1,4 @@
-{%- from "components/buttons.html" import button -%}
+{%- from "components/buttons.html" import button, nav_link -%}
 <!doctype html>
 <html lang="en">
   <head>
@@ -15,6 +15,12 @@
       <div class="max-w-6xl mx-auto px-4 flex items-center justify-between py-2">
         <span class="font-semibold text-slate-900">Test Case Manager</span>
         <nav class="flex items-center gap-4">
+          {#- Shown only to admins; the hiding is a courtesy, not the control —
+              require_admin on every /admin/* route is the authorization
+              (iteration 8a, section 3). -#}
+          {% if current_user and current_user.is_admin %}
+          {{ nav_link("Admin", href="/admin/teams") }}
+          {% endif %}
           {% block nav %}{% endblock %}
         </nav>
         <div class="flex items-center gap-3">

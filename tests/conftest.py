@@ -33,7 +33,7 @@ TEST_PASSWORD = "correct-horse-battery-staple"
 ADMIN_USERNAME = "admin_lead"
 
 # App imports must come after the environment pin above.
-from fastapi import APIRouter, Depends, FastAPI  # noqa: E402
+from fastapi import FastAPI  # noqa: E402
 from sqlalchemy import select  # noqa: E402
 
 from app.models.team import Team  # noqa: E402
@@ -41,16 +41,6 @@ from app.models.test_case import TestCase  # noqa: E402
 from app.models.test_case_type import TestCaseType  # noqa: E402
 from app.models.user import User  # noqa: E402
 from app.services.users import create_user  # noqa: E402
-from app.web.deps import require_admin  # noqa: E402
-
-# Test-only route until iteration 8 gives /admin/* a real page: the admin
-# gate needs somewhere to be exercised against.
-_test_router = APIRouter()
-
-
-@_test_router.get("/_test-admin")
-def _admin_probe(user: User = Depends(require_admin)) -> dict[str, bool]:
-    return {"ok": True}
 
 
 @pytest.fixture(autouse=True)
@@ -60,6 +50,23 @@ def clear_settings_cache() -> Iterator[None]:
 
     get_settings.cache_clear()
     yield
+    get_settings.cache_clear()
+
+
+def set_settings(monkeypatch: pytest.MonkeyPatch, **values: str) -> None:
+    """Point one or more settings at test values for the duration of a test.
+
+    The final cache_clear() is NOT redundant: the autouse
+    clear_settings_cache fixture runs before the client fixture builds its
+    app, and create_app() repopulates the settings cache at build time. A test
+    that sets an environment variable and clears only once would read the
+    value cached at app build — it would test the old setting and still pass.
+    """
+    for name, value in values.items():
+        monkeypatch.setenv(name, value)
+
+    from app.core.config import get_settings
+
     get_settings.cache_clear()
 
 
@@ -115,7 +122,6 @@ def _build_app(db_session: Session) -> FastAPI:
     from app.main import create_app
 
     app = create_app()
-    app.include_router(_test_router)
     app.dependency_overrides[get_db] = lambda: db_session
     return app
 
@@ -206,5 +212,16 @@ def authed_client(db_session: Session) -> Iterator[TestClient]:
     with TestClient(app, follow_redirects=False) as test_client:
         user = create_user(db_session, TEST_USERNAME, "Test User", TEST_PASSWORD)
         login(test_client, user.username, TEST_PASSWORD)
+        yield test_client
+    app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def admin_client(db_session: Session) -> Iterator[TestClient]:
+    """A client already signed in as a throwaway admin user."""
+    app = _build_app(db_session)
+    with TestClient(app, follow_redirects=False) as test_client:
+        admin = create_user(db_session, ADMIN_USERNAME, "Test Admin", TEST_PASSWORD, is_admin=True)
+        login(test_client, admin.username, TEST_PASSWORD)
         yield test_client
     app.dependency_overrides.clear()

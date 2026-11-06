@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% from "components/badges.html" import badge %}
-{% from "components/buttons.html" import link, link_button, nav_link %}
+{% from "components/buttons.html" import button, link, link_button, nav_link %}
+{% from "components/forms.html" import select, text_input %}
 {% from "components/tables.html" import table, empty_state %}
 
 {% block title %}Test cases — Test Case Manager{% endblock %}
@@ -14,6 +15,27 @@
   <h1 class="text-lg font-semibold text-slate-900">Test cases ({{ cases | length }})</h1>
   {{ link_button("New test case", href="/test-cases/new", variant="primary") }}
 </div>
+
+{#- A GET form on purpose: it changes nothing, needs no CSRF, and the result
+    stays linkable and bookmarkable (section 3). -#}
+<form method="get" action="/test-cases" class="mt-4 flex flex-wrap items-center gap-2">
+  <div class="min-w-56 flex-1">
+    {{ text_input("q", value=q, placeholder="Search name and description") }}
+  </div>
+  <div class="w-36">{{ select("type_id", type_options, selected=type_id) }}</div>
+  <div class="w-36">{{ select("team_id", team_options, selected=team_id) }}</div>
+  <div class="w-32">{{ select("automated", automated_options, selected=automated) }}</div>
+  {{ button("Filter", variant="primary") }}
+  {#- Carries the current query string: what downloads is what is on screen. -#}
+  {{ link_button("Export CSV", href=export_url) }}
+  {% if is_filtered %}
+  {{ link_button("Clear", href="/test-cases") }}
+  {% endif %}
+</form>
+
+{% if is_filtered %}
+<p class="mt-3 text-sm text-slate-500">{{ cases | length }} filtered test cases</p>
+{% endif %}
 
 {% if cases %}
 <div class="mt-4">
@@ -44,6 +66,12 @@
   </tr>
   {% endfor %}
   {% endcall %}
+</div>
+{% elif is_filtered %}
+<div class="mt-4">
+  {#- Different from "no cases at all": the cases exist, none match, and the
+      remedy is to clear the filter (section 3). -#}
+  {{ empty_state("No test cases match the current filter.", link_button("Clear filter", href="/test-cases")) }}
 </div>
 {% else %}
 <div class="mt-4">

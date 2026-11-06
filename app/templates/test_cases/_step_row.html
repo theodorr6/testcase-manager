@@ -14,9 +14,14 @@
     {{ textarea("step_expected_result", value=expected_result, rows=2, placeholder="What should happen") }}
   </div>
   {% if show_remove %}
+  {#- formnovalidate: Remove saves nothing, so it must not trip the browser's
+      validation of the required Name field (iteration 7, carry-over a). -#}
   {{ button(
     "Remove", variant="secondary", name="action", value="remove_step_" ~ position,
-    attrs={"hx-on:click": "event.preventDefault(); this.closest('[data-step-row]').remove()"}
+    attrs={
+      "hx-on:click": "event.preventDefault(); this.closest('[data-step-row]').remove()",
+      "formnovalidate": "formnovalidate",
+    }
   ) }}
   {% endif %}
 </div>

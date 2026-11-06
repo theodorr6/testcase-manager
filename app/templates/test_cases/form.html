@@ -44,7 +44,10 @@
     </div>
     <div class="mt-3">
       {#- Still a real submit: with JavaScript off this posts add_step and
-          the server re-renders with a row added (the 5a fallback). -#}
+          the server re-renders with a row added (the 5a fallback).
+          formnovalidate: it does not save, so it must not run the form's
+          constraint validation — the required Name field blocked the click
+          with JavaScript disabled (iteration 7, carry-over a). -#}
       {{ button(
         "Add step", variant="secondary", name="action", value="add_step",
         attrs={
@@ -52,6 +55,7 @@
           "hx-target": "[data-steps]",
           "hx-swap": "beforeend",
           "hx-on:click": "event.preventDefault()",
+          "formnovalidate": "formnovalidate",
         }
       ) }}
     </div>

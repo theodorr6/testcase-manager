@@ -70,6 +70,53 @@ class TestCaseForm(BaseModel):
         return steps
 
 
+def _managed_list_name(value: str) -> str:
+    # "required" is field_errors()'s trigger for the friendly "Name is
+    # required." line, the same convention TestCaseForm uses.
+    value = value.strip()
+    if not value:
+        raise ValueError("required")
+    if len(value) > 80:
+        raise ValueError("name must be 80 characters or fewer")
+    return value
+
+
+class TeamForm(BaseModel):
+    """The add/rename forms on /admin/teams (iteration 8a, spec.md §6)."""
+
+    name: str
+
+    @field_validator("name")
+    @classmethod
+    def _name(cls, value: str) -> str:
+        return _managed_list_name(value)
+
+
+class TestCaseTypeForm(BaseModel):
+    """The add/rename forms on /admin/types (iteration 8a, spec.md §6)."""
+
+    name: str
+    sort_order: int
+
+    @field_validator("name")
+    @classmethod
+    def _name(cls, value: str) -> str:
+        return _managed_list_name(value)
+
+    @field_validator("sort_order", mode="before")
+    @classmethod
+    def _sort_order(cls, value: object) -> int:
+        # A blank sort order is legitimate ("no preference"), and a hand-built
+        # request may send anything: both must land on the field as a message,
+        # never in int() with a 500.
+        if value is None or str(value).strip() == "":
+            return 0
+        try:
+            return int(value)
+        except (TypeError, ValueError):
+            raise ValueError("sort order must be a whole number") from None
+
+
 def field_errors(validation_error: ValidationError) -> dict[str, str]:
     """A ValidationError as {field name: first message}, for the template.
 

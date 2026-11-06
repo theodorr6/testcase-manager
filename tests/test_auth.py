@@ -124,14 +124,16 @@ def test_root_redirects_to_test_cases_when_signed_in(authed_client: TestClient) 
 
 
 def test_require_admin_rejects_non_admin(client: TestClient, user: User) -> None:
+    # /admin/teams is the real admin page; the test-only probe route retired
+    # in iteration 8a.
     login(client, user.username, TEST_PASSWORD)
-    assert client.get("/_test-admin").status_code == 403
+    assert client.get("/admin/teams").status_code == 403
 
 
 def test_require_admin_allows_admin(client: TestClient, db_session: Session) -> None:
     admin = create_user(db_session, "admin", "Test Admin", TEST_PASSWORD, is_admin=True)
     login(client, admin.username, TEST_PASSWORD)
-    assert client.get("/_test-admin").status_code == 200
+    assert client.get("/admin/teams").status_code == 200
 
 
 # --- logout -------------------------------------------------------------------

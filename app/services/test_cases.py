@@ -2,28 +2,59 @@
 
 from collections.abc import Sequence
 
-from sqlalchemy import select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.models.test_case import TestCase, TestStep
 from app.models.user import User
 
 
-def list_all(db: Session) -> Sequence[TestCase]:
-    """Every test case, newest first.
+def search(
+    db: Session,
+    *,
+    q: str | None = None,
+    type_id: int | None = None,
+    team_id: int | None = None,
+    automated: bool | None = None,
+) -> Sequence[TestCase]:
+    """Test cases matching the given filters, newest first (spec.md §7).
 
-    type, team and author are eager-loaded: the list template reads all three
-    per row, so lazy loading would fire three extra queries per row.
+    No arguments means everything: the unfiltered list is just search(db). An
+    absent filter is left out of the query entirely rather than expressed as a
+    tautology. type, team and author are eager-loaded for the same reason as
+    the old list_all: the list template reads all three per row.
+
+    `q` matches name or description case-insensitively. Both sides are
+    lowercased explicitly — SQLite's LIKE is case-insensitive for ASCII today,
+    but that is an accident the code must not depend on — and the term's
+    LIKE wildcards are escaped, so a search for "100%" finds a literal
+    percent sign, not every name.
     """
-    stmt = (
-        select(TestCase)
-        .options(
-            selectinload(TestCase.type),
-            selectinload(TestCase.team),
-            selectinload(TestCase.author),
-        )
-        .order_by(TestCase.id.desc())
+    stmt = select(TestCase).options(
+        selectinload(TestCase.type),
+        selectinload(TestCase.team),
+        selectinload(TestCase.author),
     )
+    conditions = []
+    term = (q or "").strip()
+    if term:
+        escaped = term.lower().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        like = f"%{escaped}%"
+        conditions.append(
+            or_(
+                func.lower(TestCase.name).like(like, escape="\\"),
+                func.lower(TestCase.description).like(like, escape="\\"),
+            )
+        )
+    if type_id is not None:
+        conditions.append(TestCase.type_id == type_id)
+    if team_id is not None:
+        conditions.append(TestCase.team_id == team_id)
+    if automated is not None:
+        conditions.append(TestCase.is_automated.is_(automated))
+    if conditions:
+        stmt = stmt.where(*conditions)
+    stmt = stmt.order_by(TestCase.id.desc())
     return db.execute(stmt).scalars().all()
 
 
@@ -77,7 +108,7 @@ def _numbered_steps(steps: Sequence[tuple[str, str | None]]) -> list[TestStep]:
 def get(db: Session, case_id: int) -> TestCase | None:
     """A test case by id, with everything the detail and edit pages read.
 
-    Eager loading for the same reason as list_all, plus the steps and the
+    Eager loading for the same reason as search, plus the steps and the
     last editor the detail footer shows.
     """
     stmt = (
