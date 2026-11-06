@@ -70,7 +70,7 @@ def test_username_differing_only_in_case_signs_in(client: TestClient, user: User
     response = client.post(
         "/login", data={"username": "QA_Lead", "password": TEST_PASSWORD, "csrf_token": token}
     )
-    # `QA_Lead` for `qa_lead`: usernames are case-insensitive, as emails were.
+    # `QA_Lead` for `qa_lead`: usernames are case-insensitive.
     assert response.status_code == 303
     assert response.headers["location"] == "/"
 

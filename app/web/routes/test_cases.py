@@ -1,6 +1,6 @@
-"""Test case routes (spec.md §7). Iteration 5a: list + create, no JavaScript."""
+"""Test case routes (spec.md §7). List, create, detail, edit, delete."""
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, RedirectResponse
 from pydantic import ValidationError
 from sqlalchemy import select
@@ -12,7 +12,7 @@ from app.db.session import get_db
 from app.models.team import Team
 from app.models.test_case_type import TestCaseType
 from app.models.user import User
-from app.services.test_cases import create, list_all
+from app.services.test_cases import create, delete, get, list_all, update
 from app.web.deps import require_csrf, require_login
 from app.web.forms import TestCaseForm, field_errors
 from app.web.templates import render, templates
@@ -50,33 +50,179 @@ def _pair_steps(form: FormData) -> list[tuple[str, str]]:
     ]
 
 
+def _stored_steps(rows: list[tuple[str, str]]) -> list[tuple[str, str | None]]:
+    """Rows for the database: blank-action rows dropped, what is written is
+    stripped, and a blank expected result is None (spec.md §6)."""
+    return [
+        (action_.strip(), expected.strip() or None) for action_, expected in rows if action_.strip()
+    ]
+
+
+def _parse_form(form: FormData) -> tuple[dict[str, object], list[tuple[str, str]]]:
+    """Display values and raw step rows for re-rendering, from the posted form.
+
+    The rows are unfiltered: every re-render path must show back what was
+    typed, including partially filled rows (iteration 5a).
+    """
+    rows = _pair_steps(form)
+    type_id = str(form.get("type_id", ""))
+    team_id = str(form.get("team_id", ""))
+    base_values = dict(
+        name=str(form.get("name", "")),
+        prerequisites=str(form.get("prerequisites", "")),
+        description=str(form.get("description", "")),
+        type_id=type_id or None,
+        team_id=team_id or None,
+        is_automated=form.get("is_automated") is not None,
+        jira_key=str(form.get("jira_key", "")),
+    )
+    return base_values, rows
+
+
+def _rows_after_row_action(
+    action: str | None, rows: list[tuple[str, str]]
+) -> list[tuple[str, str]] | None:
+    """The rows after an Add step / Remove submission, or None.
+
+    Those buttons share the name "action"; only the one clicked is submitted,
+    and neither saves anything. A hand-built remove index outside the rows
+    re-renders them unchanged.
+    """
+    if action == "add_step":
+        return rows + [("", "")]
+    if isinstance(action, str) and action.startswith("remove_step_"):
+        try:
+            index = int(action.rsplit("_", 1)[1])
+        except ValueError:
+            index = 0
+        if 1 <= index <= len(rows):
+            rows = rows[: index - 1] + rows[index:]
+        return rows
+    return None
+
+
 def _form_context(
     *,
-    name: str,
-    prerequisites: str,
-    description: str,
-    type_id: object,
-    team_id: object,
-    is_automated: bool,
-    jira_key: str,
+    base_values: dict[str, object],
     steps: list[tuple[str, str]],
     errors: dict[str, str],
     types: list[tuple[int, str]],
     teams: list[tuple[int, str]],
+    form_action: str,
+    heading: str,
+    cancel_href: str,
 ) -> dict[str, object]:
+    """Everything form.html needs, for create and every re-render path.
+
+    form_action / heading / cancel_href are what one template serves for both
+    New and Edit without forking (iteration 6, section 3).
+    """
     return {
-        "name": name,
-        "prerequisites": prerequisites,
-        "description": description,
-        "type_id": type_id,
-        "team_id": team_id,
-        "is_automated": is_automated,
-        "jira_key": jira_key,
+        **base_values,
         "steps": steps,
         "errors": errors,
         "types": types,
         "teams": teams,
+        "form_action": form_action,
+        "heading": heading,
+        "cancel_href": cancel_href,
     }
+
+
+def _validate_submission(
+    db: Session,
+    base_values: dict[str, object],
+    rows: list[tuple[str, str]],
+) -> tuple[TestCaseForm | None, dict[str, str]]:
+    """A validated form, or the field errors that block it.
+
+    The form model cannot check the database; a submitted id that does not
+    exist or is deactivated is an error on that field, not a 500.
+    """
+
+    def _form_int(value: str | None) -> int | None:
+        # An empty select value (or a hand-built request) must reach the form
+        # model and 400 on the field, not crash in int() with a 500.
+        return int(value) if value else None
+
+    try:
+        case_form = TestCaseForm(
+            name=str(base_values["name"]),
+            prerequisites=str(base_values["prerequisites"]),
+            description=str(base_values["description"]),
+            type_id=_form_int(base_values["type_id"]),
+            team_id=_form_int(base_values["team_id"]),
+            is_automated=bool(base_values["is_automated"]),
+            jira_key=str(base_values["jira_key"]),
+            steps=_stored_steps(rows),
+        )
+    except ValidationError as exc:
+        return None, field_errors(exc)
+
+    form_errors: dict[str, str] = {}
+    test_type = db.get(TestCaseType, case_form.type_id)
+    team = db.get(Team, case_form.team_id)
+    if test_type is None or not test_type.is_active:
+        form_errors["type_id"] = "Choose an active type."
+    if team is None or not team.is_active:
+        form_errors["team_id"] = "Choose an active team."
+    return case_form, form_errors
+
+
+def _process_submission(
+    request: Request,
+    db: Session,
+    form: FormData,
+    user: User,
+    *,
+    form_action: str,
+    heading: str,
+    cancel_href: str,
+) -> Response | TestCaseForm:
+    """Everything POST /test-cases and POST /test-cases/{id} share, up to the
+    write: a re-rendered form when the submission was a row action or failed
+    validation, otherwise the validated form ready to create or update.
+    """
+    types, teams = _active_options(db)
+    base_values, rows = _parse_form(form)
+    row_action_rows = _rows_after_row_action(form.get("action"), rows)
+    if row_action_rows is not None:
+        return render(
+            request,
+            "test_cases/form.html",
+            _form_context(
+                base_values=base_values,
+                steps=row_action_rows,
+                errors={},
+                types=types,
+                teams=teams,
+                form_action=form_action,
+                heading=heading,
+                cancel_href=cancel_href,
+            ),
+            user=user,
+        )
+    case_form, form_errors = _validate_submission(db, base_values, rows)
+    # form_errors alone does not imply case_form is None: the database-checked
+    # errors (deactivated type/team) arrive with an otherwise valid form.
+    if case_form is None or form_errors:
+        return render(
+            request,
+            "test_cases/form.html",
+            _form_context(
+                base_values=base_values,
+                steps=rows,
+                errors=form_errors,
+                types=types,
+                teams=teams,
+                form_action=form_action,
+                heading=heading,
+                cancel_href=cancel_href,
+            ),
+            user=user,
+            status_code=400,
+        )
+    return case_form
 
 
 @router.get("/test-cases", response_class=HTMLResponse)
@@ -106,17 +252,22 @@ async def new_test_case(
 ) -> HTMLResponse:
     types, teams = _active_options(db)
     context = _form_context(
-        name="",
-        prerequisites="",
-        description="",
-        type_id=None,
-        team_id=None,
-        is_automated=False,
-        jira_key="",
+        base_values=dict(
+            name="",
+            prerequisites="",
+            description="",
+            type_id=None,
+            team_id=None,
+            is_automated=False,
+            jira_key="",
+        ),
         steps=[("", "")] * 3,
         errors={},
         types=types,
         teams=teams,
+        form_action="/test-cases",
+        heading="New test case",
+        cancel_href="/test-cases",
     )
     return render(request, "test_cases/form.html", context, user=user)
 
@@ -128,92 +279,27 @@ async def create_test_case(
     user: User = Depends(require_login),
     _csrf: None = Depends(require_csrf),
 ) -> Response:
-    form = await request.form()
-    types, teams = _active_options(db)
-    # Raw rows, unfiltered: every re-render path must show back what was typed,
-    # including partially filled rows (iteration 5a).
-    rows = _pair_steps(form)
-    action = form.get("action")
-    type_id = str(form.get("type_id", ""))
-    team_id = str(form.get("team_id", ""))
-    base_values = dict(
-        name=str(form.get("name", "")),
-        prerequisites=str(form.get("prerequisites", "")),
-        description=str(form.get("description", "")),
-        type_id=type_id or None,
-        team_id=team_id or None,
-        is_automated=form.get("is_automated") is not None,
-        jira_key=str(form.get("jira_key", "")),
-        types=types,
-        teams=teams,
+    result = _process_submission(
+        request,
+        db,
+        await request.form(),
+        user=user,
+        form_action="/test-cases",
+        heading="New test case",
+        cancel_href="/test-cases",
     )
-
-    # The Add step / Remove buttons share the name "action"; only the one that
-    # was clicked is submitted. Neither creates anything.
-    if action == "add_step":
-        context = _form_context(steps=rows + [("", "")], errors={}, **base_values)
-        return render(request, "test_cases/form.html", context, user=user)
-    if isinstance(action, str) and action.startswith("remove_step_"):
-        try:
-            index = int(action.rsplit("_", 1)[1])
-        except ValueError:
-            index = 0
-        if 1 <= index <= len(rows):
-            rows = rows[: index - 1] + rows[index:]
-        context = _form_context(steps=rows, errors={}, **base_values)
-        return render(request, "test_cases/form.html", context, user=user)
-
-    # Only a submission without an action button attempts to create. An empty
-    # select value (or a hand-built request) must reach the form model and
-    # 400 on the field, not crash in int() with a 500.
-    def _form_int(value: str) -> int | None:
-        return int(value) if value else None
-
-    # Stored values, not display values: the row is kept if the action is
-    # non-blank, but what is written is stripped, and a blank expected result
-    # is None, matching the other empty-to-None conversions (spec.md §6).
-    stored_steps = [
-        (action_.strip(), expected or None) for action_, expected in rows if action_.strip()
-    ]
-    try:
-        case_form = TestCaseForm(
-            name=base_values["name"],
-            prerequisites=base_values["prerequisites"],
-            description=base_values["description"],
-            type_id=_form_int(type_id),
-            team_id=_form_int(team_id),
-            is_automated=base_values["is_automated"],
-            jira_key=base_values["jira_key"],
-            steps=stored_steps,
-        )
-    except ValidationError as exc:
-        context = _form_context(steps=rows, errors=field_errors(exc), **base_values)
-        return render(request, "test_cases/form.html", context, user=user, status_code=400)
-
-    # The form model cannot check the database; a submitted id that does not
-    # exist or is deactivated is an error on that field, not a 500.
-    form_errors: dict[str, str] = {}
-    test_type = db.get(TestCaseType, case_form.type_id)
-    team = db.get(Team, case_form.team_id)
-    if test_type is None or not test_type.is_active:
-        form_errors["type_id"] = "Choose an active type."
-    if team is None or not team.is_active:
-        form_errors["team_id"] = "Choose an active team."
-
-    if form_errors:
-        context = _form_context(steps=rows, errors=form_errors, **base_values)
-        return render(request, "test_cases/form.html", context, user=user, status_code=400)
-
+    if isinstance(result, Response):
+        return result
     create(
         db,
-        name=case_form.name,
-        prerequisites=case_form.prerequisites,
-        description=case_form.description,
-        type_id=case_form.type_id,
-        team_id=case_form.team_id,
-        is_automated=case_form.is_automated,
-        jira_key=case_form.jira_key,
-        steps=case_form.steps,
+        name=result.name,
+        prerequisites=result.prerequisites,
+        description=result.description,
+        type_id=result.type_id,
+        team_id=result.team_id,
+        is_automated=result.is_automated,
+        jira_key=result.jira_key,
+        steps=result.steps,
         author=user,
     )
     return RedirectResponse(url="/test-cases", status_code=303)
@@ -226,6 +312,9 @@ async def step_row_fragment(request: Request, user: User = Depends(require_login
     A fragment, not a page: rendered through the Jinja environment directly, so
     it never touches render()'s base-template path. No CSRF (a GET that changes
     nothing), no database access.
+
+    Registered before /test-cases/{id}: FastAPI matches in registration order,
+    and the literal path must not be tried as an int id (the symptom is a 422).
     """
     template = templates.env.get_template("test_cases/_step_row.html")
     # position is irrelevant here: with JavaScript on, Remove deletes the DOM
@@ -234,3 +323,116 @@ async def step_row_fragment(request: Request, user: User = Depends(require_login
     return HTMLResponse(
         template.render(action="", expected_result="", position=0, show_remove=True)
     )
+
+
+def _require_case(db: Session, case_id: int):
+    case = get(db, case_id)
+    if case is None:
+        raise HTTPException(status_code=404, detail="Test case not found")
+    return case
+
+
+@router.get("/test-cases/{case_id}", response_class=HTMLResponse)
+async def case_detail(
+    request: Request,
+    case_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_login),
+) -> HTMLResponse:
+    case = _require_case(db, case_id)
+    return render(
+        request,
+        "test_cases/detail.html",
+        {"case": case, "jira_base_url": get_settings().JIRA_BASE_URL},
+        user=user,
+    )
+
+
+@router.get("/test-cases/{case_id}/edit", response_class=HTMLResponse)
+async def edit_test_case(
+    request: Request,
+    case_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_login),
+) -> HTMLResponse:
+    case = _require_case(db, case_id)
+    types, teams = _active_options(db)
+    context = _form_context(
+        base_values=dict(
+            name=case.name,
+            prerequisites=case.prerequisites or "",
+            description=case.description or "",
+            type_id=case.type_id,
+            team_id=case.team_id,
+            is_automated=case.is_automated,
+            jira_key=case.jira_key or "",
+        ),
+        steps=[(step.action, step.expected_result or "") for step in case.steps]
+        or [("", "")] * 3,  # a stepless case edits like a new one
+        errors={},
+        types=types,
+        teams=teams,
+        form_action=f"/test-cases/{case_id}",
+        heading=f"Edit TC-{case_id}",
+        cancel_href=f"/test-cases/{case_id}",
+    )
+    return render(request, "test_cases/form.html", context, user=user)
+
+
+@router.post("/test-cases/{case_id}", response_class=HTMLResponse)
+async def update_test_case(
+    request: Request,
+    case_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_login),
+    _csrf: None = Depends(require_csrf),
+) -> Response:
+    case = _require_case(db, case_id)
+    result = _process_submission(
+        request,
+        db,
+        await request.form(),
+        user=user,
+        form_action=f"/test-cases/{case_id}",
+        heading=f"Edit TC-{case_id}",
+        cancel_href=f"/test-cases/{case_id}",
+    )
+    if isinstance(result, Response):
+        return result
+    update(
+        db,
+        case,
+        name=result.name,
+        prerequisites=result.prerequisites,
+        description=result.description,
+        type_id=result.type_id,
+        team_id=result.team_id,
+        is_automated=result.is_automated,
+        jira_key=result.jira_key,
+        steps=result.steps,
+        editor=user,
+    )
+    return RedirectResponse(url=f"/test-cases/{case_id}", status_code=303)
+
+
+@router.get("/test-cases/{case_id}/delete", response_class=HTMLResponse)
+async def confirm_delete(
+    request: Request,
+    case_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_login),
+) -> HTMLResponse:
+    case = _require_case(db, case_id)
+    return render(request, "test_cases/confirm_delete.html", {"case": case}, user=user)
+
+
+@router.post("/test-cases/{case_id}/delete")
+async def delete_test_case(
+    case_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_login),
+    _csrf: None = Depends(require_csrf),
+) -> RedirectResponse:
+    case = _require_case(db, case_id)
+    delete(db, case)
+    return RedirectResponse(url="/test-cases", status_code=303)

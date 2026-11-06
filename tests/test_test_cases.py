@@ -105,9 +105,9 @@ def test_jira_key_is_plain_text_when_base_url_empty(
     assert "QA-1001" in html
     assert "QA-2002" in html
     # No Jira key may sit inside an <a href>: the only anchors on the page are
-    # the nav link and the New button and, with an empty base, there must be
-    # no others.
-    assert html.count("<a ") == 2
+    # the nav link, the New button and the three name links (iteration 6) and,
+    # with an empty base, there must be no others.
+    assert html.count("<a ") == 5
 
 
 def test_case_without_jira_key_renders_no_link(
@@ -115,8 +115,9 @@ def test_case_without_jira_key_renders_no_link(
 ) -> None:
     _set_jira_base_url(monkeypatch)
     html = authed_client.get(LIST).text
-    # Nav link, New button plus the two keyed cases; the keyless case adds nothing.
-    assert html.count("<a ") == 4
+    # Nav link, New button, three name links (iteration 6) plus the two keyed
+    # cases; the keyless case adds nothing.
+    assert html.count("<a ") == 7
     assert "QA-" not in html.replace("QA-1001", "").replace("QA-2002", "")
 
 

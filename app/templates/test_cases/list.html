@@ -21,7 +21,7 @@
   {% for case in cases %}
   <tr>
     <td class="px-4 py-2">TC-{{ case.id }}</td>
-    <td class="px-4 py-2">{{ case.name }}</td>
+    <td class="px-4 py-2">{{ link(case.name, "/test-cases/" ~ case.id) }}</td>
     <td class="px-4 py-2">{{ badge(case.type.name) }}</td>
     <td class="px-4 py-2">{{ case.team.name }}</td>
     <td class="px-4 py-2">

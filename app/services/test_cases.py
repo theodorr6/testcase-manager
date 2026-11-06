@@ -58,12 +58,83 @@ def create(
         jira_key=jira_key,
         author_id=author.id,
         updated_by_id=author.id,
-        steps=[
-            TestStep(position=position, action=action, expected_result=expected_result)
-            for position, (action, expected_result) in enumerate(steps, start=1)
-        ],
+        steps=_numbered_steps(steps),
     )
     db.add(case)
     db.commit()
     db.refresh(case)
     return case
+
+
+def _numbered_steps(steps: Sequence[tuple[str, str | None]]) -> list[TestStep]:
+    """Submitted-order rows as TestSteps numbered 1..n (spec.md §6)."""
+    return [
+        TestStep(position=position, action=action, expected_result=expected_result)
+        for position, (action, expected_result) in enumerate(steps, start=1)
+    ]
+
+
+def get(db: Session, case_id: int) -> TestCase | None:
+    """A test case by id, with everything the detail and edit pages read.
+
+    Eager loading for the same reason as list_all, plus the steps and the
+    last editor the detail footer shows.
+    """
+    stmt = (
+        select(TestCase)
+        .options(
+            selectinload(TestCase.type),
+            selectinload(TestCase.team),
+            selectinload(TestCase.author),
+            selectinload(TestCase.updated_by),
+            selectinload(TestCase.steps),
+        )
+        .where(TestCase.id == case_id)
+    )
+    return db.execute(stmt).scalars().one_or_none()
+
+
+def update(
+    db: Session,
+    case: TestCase,
+    *,
+    name: str,
+    prerequisites: str | None,
+    description: str | None,
+    type_id: int,
+    team_id: int,
+    is_automated: bool,
+    jira_key: str | None,
+    steps: Sequence[tuple[str, str | None]],
+    editor: User,
+) -> TestCase:
+    """Overwrite a case's fields and its whole step list, and record the editor.
+
+    Steps are deleted and recreated rather than diffed: they have no identity
+    anyone refers to, and the unique (test_case_id, position) pair makes
+    in-place reordering collide with itself. The delete is flushed before the
+    new rows are assigned: a plain reassignment leaves the flush ordering to
+    chance, and an INSERT can land before the old row's DELETE and break the
+    unique constraint. updated_at is the model's onupdate, so it is never set
+    here.
+    """
+    case.name = name
+    case.prerequisites = prerequisites
+    case.description = description
+    case.type_id = type_id
+    case.team_id = team_id
+    case.is_automated = is_automated
+    case.jira_key = jira_key
+    case.steps.clear()
+    db.flush()
+    case.steps = _numbered_steps(steps)
+    case.updated_by_id = editor.id
+    db.commit()
+    db.refresh(case)
+    return case
+
+
+def delete(db: Session, case: TestCase) -> None:
+    """Delete a test case; its steps go with it (spec.md §6)."""
+    db.delete(case)
+    db.commit()

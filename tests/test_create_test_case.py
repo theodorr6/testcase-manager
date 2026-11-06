@@ -156,6 +156,21 @@ def test_blank_expected_result_stores_none(
     assert steps[1].expected_result == "An error message appears"
 
 
+def test_whitespace_only_expected_result_stores_none(
+    authed_client: TestClient, db_session: Session, team: Team
+) -> None:
+    # Same empty-vs-null split as the blank case: "  " must not survive as a value.
+    _submit(
+        authed_client,
+        db_session,
+        step_action=["Enter a wrong password", "Click Sign in"],
+        step_expected_result=["   ", "An error message appears"],
+    )
+    (case,) = _created(db_session)
+    steps = sorted(case.steps, key=lambda step: step.position)
+    assert steps[0].expected_result is None
+
+
 def test_action_is_stripped_before_storing(
     authed_client: TestClient, db_session: Session, team: Team
 ) -> None:

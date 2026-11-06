@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% from "components/buttons.html" import button, link_button, nav_link %}
+
+{% block title %}Delete TC-{{ case.id }} — Test Case Manager{% endblock %}
+
+{% block nav %}
+{{ nav_link("Test cases", href="/test-cases", active=True) }}
+{% endblock %}
+
+{% block content %}
+{#- A real page rather than a JS confirm(): it works without JavaScript, it is
+    testable, and the reader sees what they are about to destroy (spec.md §2:
+    no soft deletes, so this cannot be undone). -#}
+<div class="mt-4 max-w-xl rounded-lg border border-slate-200 bg-white p-4">
+  <h1 class="text-lg font-semibold text-slate-900">Delete this test case?</h1>
+  <p class="mt-2 text-sm text-slate-700">
+    <strong>TC-{{ case.id }} — {{ case.name }}</strong> ({{ case.steps | length }} steps)
+  </p>
+  <p class="mt-1 text-sm text-rose-600">This cannot be undone. The case and its steps are deleted for good.</p>
+  <form method="post" action="/test-cases/{{ case.id }}/delete" class="mt-4">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="flex items-center gap-2">
+      {{ button("Delete test case", variant="destructive") }}
+      {{ link_button("Cancel", href="/test-cases/" ~ case.id) }}
+    </div>
+  </form>
+</div>
+{% endblock %}

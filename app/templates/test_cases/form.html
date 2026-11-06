@@ -2,17 +2,18 @@
 {% from "components/buttons.html" import button, link_button, nav_link %}
 {% from "components/forms.html" import checkbox, field, select, text_input, textarea %}
 
-{% block title %}New test case — Test Case Manager{% endblock %}
+{% block title %}{{ heading }} — Test Case Manager{% endblock %}
 
 {% block nav %}
 {{ nav_link("Test cases", href="/test-cases", active=True) }}
 {% endblock %}
 
 {% block content %}
-<h1 class="text-lg font-semibold text-slate-900">New test case</h1>
+<h1 class="text-lg font-semibold text-slate-900">{{ heading }}</h1>
 
-{#- Single column in spec.md §9; field order is spec.md §6. -#}
-<form method="post" action="/test-cases" class="mt-4 max-w-2xl space-y-4">
+{#- One template serves New and Edit: the route supplies form_action, heading
+    and cancel_href (iteration 6, section 3). -#}
+<form method="post" action="{{ form_action }}" class="mt-4 max-w-2xl space-y-4">
   {#- First child on purpose: a browser's implicit submission (Enter) sends
       the first submit button in DOM order, and that must always be Save,
       never Add step or Remove (iteration 5b, carry-over a). -#}
@@ -58,7 +59,7 @@
 
   <div class="flex items-center gap-2">
     {{ button("Save", variant="primary") }}
-    {{ link_button("Cancel", href="/test-cases") }}
+    {{ link_button("Cancel", href=cancel_href) }}
   </div>
 </form>
 {% endblock %}
