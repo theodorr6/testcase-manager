@@ -6,7 +6,9 @@ existence/active checks for type_id and team_id need the database, so they
 stay in the route too.
 """
 
-from pydantic import BaseModel, ValidationError, field_validator
+import re
+
+from pydantic import BaseModel, ValidationError, ValidationInfo, field_validator
 
 
 class TestCaseForm(BaseModel):
@@ -81,6 +83,100 @@ def _managed_list_name(value: str) -> str:
     return value
 
 
+# Mirrors the model validator so a hand-built post becomes a field message
+# rather than a model ValueError at flush time (iteration 8b, test 5).
+_USERNAME_RE = re.compile(r"[a-z0-9][a-z0-9._-]{2,49}")
+
+
+def _user_username(value: str) -> str:
+    value = value.strip().lower()
+    if not value:
+        raise ValueError("required")
+    if not _USERNAME_RE.fullmatch(value):
+        raise ValueError(
+            "username must be 3 to 50 characters of lowercase letters, digits, dot, "
+            "underscore or hyphen, starting with a letter or digit"
+        )
+    return value
+
+
+def _user_full_name(value: str) -> str:
+    value = value.strip()
+    if not value:
+        raise ValueError("required")
+    if len(value) > 120:
+        raise ValueError("full name must be 120 characters or fewer")
+    return value
+
+
+class UserForm(BaseModel):
+    """The per-row update form on /admin/users (iteration 8b, spec.md §6)."""
+
+    username: str
+    full_name: str
+    is_admin: bool
+
+    @field_validator("username")
+    @classmethod
+    def _username(cls, value: str) -> str:
+        return _user_username(value)
+
+    @field_validator("full_name")
+    @classmethod
+    def _full_name(cls, value: str) -> str:
+        return _user_full_name(value)
+
+
+class UserCreateForm(UserForm):
+    """The create form on /admin/users: the update fields plus a password.
+
+    Typed passwords are never handed back to the template, so a 400 re-render
+    echoes the username and full name only (spec.md §8).
+    """
+
+    password: str
+    password_confirm: str
+
+    @field_validator("password")
+    @classmethod
+    def _password(cls, value: str) -> str:
+        if not value:
+            raise ValueError("required")
+        return value
+
+    @field_validator("password_confirm")
+    @classmethod
+    def _confirm(cls, value: str, info: ValidationInfo) -> str:
+        if not value:
+            raise ValueError("required")
+        if value != info.data.get("password"):
+            raise ValueError("passwords do not match")
+        return value
+
+
+class PasswordForm(BaseModel):
+    """The per-row set-password form on /admin/users (iteration 8b, spec.md §8)."""
+
+    password: str
+    password_confirm: str
+
+    @field_validator("password")
+    @classmethod
+    def _password(cls, value: str) -> str:
+        if not value:
+            raise ValueError("required")
+        return value
+
+    @field_validator("password_confirm")
+    @classmethod
+    def _confirm(cls, value: str, info: ValidationInfo) -> str:
+        if not value:
+            raise ValueError("required")
+        if value != info.data.get("password"):
+            raise ValueError("passwords do not match")
+        return value
+
+
 class TeamForm(BaseModel):
     """The add/rename forms on /admin/teams (iteration 8a, spec.md §6)."""
 
@@ -128,7 +224,15 @@ def field_errors(validation_error: ValidationError) -> dict[str, str]:
         message = error["msg"].removeprefix("Value error, ")
         if field not in errors:
             if message.lower() == "required":
-                label = {"name": "Name", "type_id": "Type", "team_id": "Team"}.get(field, field)
+                label = {
+                    "name": "Name",
+                    "type_id": "Type",
+                    "team_id": "Team",
+                    "username": "Username",
+                    "full_name": "Full name",
+                    "password": "Password",
+                    "password_confirm": "Password confirmation",
+                }.get(field, field)
                 message = f"{label} is required."
             else:
                 message = message.capitalize()

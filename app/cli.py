@@ -13,7 +13,7 @@ import sys
 from collections.abc import Sequence
 
 from app.db.session import SessionLocal
-from app.services.users import create_user, get_by_username
+from app.services.users import create_user, get_by_username, set_password
 
 log = logging.getLogger(__name__)
 
@@ -47,6 +47,28 @@ def _create_user(username: str, name: str, admin: bool, password_stdin: bool) ->
         db.close()
 
 
+def _reset_password(username: str, password_stdin: bool) -> None:
+    db = SessionLocal()
+    try:
+        user = get_by_username(db, username)
+        if user is None:
+            log.info("No user with username %s; nothing changed.", username)
+            return
+        if password_stdin:
+            password = sys.stdin.readline().strip()
+        else:
+            password = getpass.getpass("New password: ")
+            confirm = getpass.getpass("Confirm password: ")
+            if password != confirm:
+                log.info("Passwords do not match; nothing changed.")
+                return
+        set_password(db, user, password=password)
+        # Never log the password or its hash — only whose password moved.
+        log.info("Password reset for %s.", user.username)
+    finally:
+        db.close()
+
+
 def main(argv: Sequence[str] | None = None) -> None:
     # app.main is not imported here, so configure logging for stdout ourselves.
     logging.basicConfig(
@@ -67,10 +89,22 @@ def main(argv: Sequence[str] | None = None) -> None:
         action="store_true",
         help="Read the password from stdin (one line) instead of prompting",
     )
+    reset_parser = subparsers.add_parser(
+        "reset-password",
+        help="Reset a user's password (the path back when the admin is the locked-out one)",
+    )
+    reset_parser.add_argument("--username", required=True)
+    reset_parser.add_argument(
+        "--password-stdin",
+        action="store_true",
+        help="Read the password from stdin (one line) instead of prompting",
+    )
     args = parser.parse_args(argv)
 
     if args.command == "create-user":
         _create_user(args.username, args.name, args.admin, args.password_stdin)
+    elif args.command == "reset-password":
+        _reset_password(args.username, args.password_stdin)
 
 
 if __name__ == "__main__":
