@@ -13,6 +13,7 @@
 {% block content %}
 <div class="flex items-center justify-between">
   <h1 class="text-lg font-semibold text-slate-900">Teams</h1>
+  {{ link_button("Users", href="/admin/users") }}
   {{ link_button("Test case types", href="/admin/types") }}
 </div>
 {#- The vocabulary is the point (spec.md §6): inactive, never deleted. -#}

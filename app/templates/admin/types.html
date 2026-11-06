@@ -13,35 +13,28 @@
 {% block content %}
 <div class="flex items-center justify-between">
   <h1 class="text-lg font-semibold text-slate-900">Test case types</h1>
+  {{ link_button("Users", href="/admin/users") }}
   {{ link_button("Teams", href="/admin/teams") }}
 </div>
 <p class="mt-1 text-sm text-slate-500">
   Deactivating a type takes it out of the test case forms; existing cases keep it.
-  Sort order sets the order types appear in the form selects.
 </p>
 
 <div class="mt-4">
-  {% call table(["Name & sort order", "Status", ""]) %}
+  {% call table(["Name", "Status", ""]) %}
   {% for row in rows %}
   <tr{% if not row.is_active %} class="opacity-50"{% endif %}>
     <td class="px-4 py-2">
-      {#- Inline rename and re-order: one form per row carries both fields, so
-          the save cannot half-apply (iteration 8a, section 3). -#}
+      {#- Inline rename: one form per row, matching the teams page. -#}
       <form method="post" action="/admin/types/{{ row.id }}" class="flex items-center gap-2">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <div class="flex-1">
           {{ text_input("name", value=rename_values.get(row.id, row.name), required=True) }}
         </div>
-        <div class="w-24">
-          {{ text_input("sort_order", value=rename_sort_values.get(row.id, row.sort_order), type="number") }}
-        </div>
         {{ button("Save", variant="secondary") }}
       </form>
       {% if row_errors.get(row.id, {}).get("name") %}
       <p class="mt-1 text-xs text-rose-600">{{ row_errors[row.id]["name"] }}</p>
-      {% endif %}
-      {% if row_errors.get(row.id, {}).get("sort_order") %}
-      <p class="mt-1 text-xs text-rose-600">{{ row_errors[row.id]["sort_order"] }}</p>
       {% endif %}
     </td>
     <td class="px-4 py-2">
@@ -71,7 +64,6 @@
   <form method="post" action="/admin/types" class="mt-3 space-y-3">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     {{ field("Name", "name", text_input("name", value=add_name, required=True), error=add_errors.get("name")) }}
-    {{ field("Sort order", "sort_order", text_input("sort_order", value=add_sort_order, type="number"), hint="Lower comes first in the form selects; blank means 0.", error=add_errors.get("sort_order")) }}
     <div>{{ button("Add type") }}</div>
   </form>
 </div>

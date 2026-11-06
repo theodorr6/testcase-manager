@@ -16,7 +16,9 @@ _hasher = PasswordHasher()
 # spec.md §8: length is the only password rule. The check lives here so the
 # create form, the set-password form, the services and the CLI all call the
 # same code — one rule, one message, no copies to drift.
-MINIMUM_PASSWORD_LENGTH = 12
+# 6 is a deliberate choice for a five-person, VPN-only tool — not a security
+# recommendation (spec.md §8 and DECISIONS.md say so).
+MINIMUM_PASSWORD_LENGTH = 6
 
 
 class PasswordTooShortError(ValueError):
@@ -45,7 +47,9 @@ def validate_password(password: str) -> str:
     sign-in rule.
     """
     if len(password) < MINIMUM_PASSWORD_LENGTH:
-        raise PasswordTooShortError("Password must be at least 12 characters.")
+        raise PasswordTooShortError(
+            f"Password must be at least {MINIMUM_PASSWORD_LENGTH} characters."
+        )
     return password
 
 

@@ -54,16 +54,13 @@ def authenticate(db: Session, username: str, password: str) -> User | None:
     return user
 
 
-def create_user(
-    db: Session, username: str, full_name: str, password: str, is_admin: bool = False
-) -> User:
+def create_user(db: Session, username: str, password: str, is_admin: bool = False) -> User:
     validate_password(password)
     username = username.lower()
     if existing := _existing_username(db, username):
         raise DuplicateUsernameError(existing.username)
     user = User(
         username=username,
-        full_name=full_name,
         password_hash=hash_password(password),
         is_admin=is_admin,
     )
@@ -108,7 +105,6 @@ def update_user(
     user: User,
     *,
     username: str,
-    full_name: str,
     is_admin: bool,
     actor: User,
 ) -> User:
@@ -118,7 +114,6 @@ def update_user(
     if existing := _existing_username(db, username, exclude_id=user.id):
         raise DuplicateUsernameError(existing.username)
     user.username = username
-    user.full_name = full_name
     user.is_admin = is_admin
     db.commit()
     db.refresh(user)

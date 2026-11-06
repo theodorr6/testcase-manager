@@ -19,7 +19,7 @@ from app.services.users import create_user, get_by_username, set_password
 log = logging.getLogger(__name__)
 
 
-def _create_user(username: str, name: str, admin: bool, password_stdin: bool) -> None:
+def _create_user(username: str, admin: bool, password_stdin: bool) -> None:
     db = SessionLocal()
     try:
         if get_by_username(db, username) is not None:
@@ -37,19 +37,14 @@ def _create_user(username: str, name: str, admin: bool, password_stdin: bool) ->
                 log.info("Passwords do not match; nothing created.")
                 return
         try:
-            user = create_user(db, username, name, password, is_admin=admin)
+            create_user(db, username, password, is_admin=admin)
         except PasswordTooShortError as exc:
             # The rule is enforced in the service (iteration 9a); the CLI
             # reports it as a clean log line, like its other refusals.
             log.info("%s; nothing created.", exc)
             return
         # Never log the password or its hash — only what was created.
-        log.info(
-            "Created user %s (%s)%s",
-            user.username,
-            user.full_name,
-            ", admin" if user.is_admin else "",
-        )
+        log.info("Created user %s%s", username, ", admin" if admin else "")
     finally:
         db.close()
 
@@ -93,7 +88,6 @@ def main(argv: Sequence[str] | None = None) -> None:
     subparsers = parser.add_subparsers(dest="command", required=True)
     create_parser = subparsers.add_parser("create-user", help="Create a user")
     create_parser.add_argument("--username", required=True)
-    create_parser.add_argument("--name", required=True, help="Full name for the user")
     create_parser.add_argument("--admin", action="store_true", help="Grant admin access")
     create_parser.add_argument(
         "--password-stdin",
@@ -113,7 +107,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     args = parser.parse_args(argv)
 
     if args.command == "create-user":
-        _create_user(args.username, args.name, args.admin, args.password_stdin)
+        _create_user(args.username, args.admin, args.password_stdin)
     elif args.command == "reset-password":
         _reset_password(args.username, args.password_stdin)
 

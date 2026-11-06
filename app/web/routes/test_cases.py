@@ -35,7 +35,7 @@ def _active_options(db: Session) -> tuple[list[tuple[int, str]], list[tuple[int,
     types = db.scalars(
         select(TestCaseType)
         .where(TestCaseType.is_active.is_(True))
-        .order_by(TestCaseType.sort_order, TestCaseType.name)
+        .order_by(TestCaseType.id)  # insertion order (spec.md §6)
     ).all()
     teams = db.scalars(select(Team).where(Team.is_active.is_(True)).order_by(Team.name)).all()
     return [(t.id, t.name) for t in types], [(t.id, t.name) for t in teams]

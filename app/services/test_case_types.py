@@ -13,11 +13,8 @@ class DuplicateTypeNameError(ValueError):
 
 
 def list_all(db: Session) -> Sequence[TestCaseType]:
-    """Every type, active first, then by name (iteration 8a, section 1)."""
-    stmt = select(TestCaseType).order_by(
-        TestCaseType.is_active.desc(), func.lower(TestCaseType.name)
-    )
-    return db.execute(stmt).scalars().all()
+    """Every type, ordered by id — insertion order (spec.md §6)."""
+    return db.scalars(select(TestCaseType).order_by(TestCaseType.id)).all()
 
 
 def get(db: Session, type_id: int) -> TestCaseType | None:
@@ -37,24 +34,23 @@ def _existing_name(db: Session, name: str, exclude_id: int | None = None) -> Tes
     return db.execute(stmt).scalars().first()
 
 
-def create(db: Session, *, name: str, sort_order: int) -> TestCaseType:
+def create(db: Session, *, name: str) -> TestCaseType:
     name = name.strip()
     if existing := _existing_name(db, name):
         raise DuplicateTypeNameError(existing.name)
-    test_type = TestCaseType(name=name, sort_order=sort_order)
+    test_type = TestCaseType(name=name)
     db.add(test_type)
     db.commit()
     db.refresh(test_type)
     return test_type
 
 
-def update(db: Session, test_type: TestCaseType, *, name: str, sort_order: int) -> TestCaseType:
-    """Rename and re-order in one save: the row's form carries both fields."""
+def update(db: Session, test_type: TestCaseType, *, name: str) -> TestCaseType:
+    """Rename in one save: the row's form carries the name."""
     name = name.strip()
     if existing := _existing_name(db, name, exclude_id=test_type.id):
         raise DuplicateTypeNameError(existing.name)
     test_type.name = name
-    test_type.sort_order = sort_order
     db.commit()
     db.refresh(test_type)
     return test_type

@@ -10,6 +10,7 @@
 <div class="flex items-center justify-between">
   <h1 class="text-lg font-semibold text-slate-900">Users</h1>
   {{ link_button("Teams", href="/admin/teams") }}
+  {{ link_button("Test case types", href="/admin/types") }}
 </div>
 {#- The vocabulary is the point (GLOSSARY.md): inactive, never deleted. -#}
 <p class="mt-1 text-sm text-slate-500">
@@ -21,7 +22,7 @@
   {% for row in rows %}
   {#- row_values carries a row's re-typed inputs after a failed save; the
       stored values are the default. -#}
-  {% set values = row_values.get(row.id, {"username": row.username, "full_name": row.full_name, "is_admin": row.is_admin}) %}
+  {% set values = row_values.get(row.id, {"username": row.username, "is_admin": row.is_admin}) %}
   {% set self_row = row.id == current_user.id %}
   <tr{% if not row.is_active %} class="opacity-50"{% endif %}>
     <td class="px-4 py-2">
@@ -29,9 +30,6 @@
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <div class="flex-1">
           {{ text_input("username", value=values["username"], required=True) }}
-        </div>
-        <div class="flex-1">
-          {{ text_input("full_name", value=values["full_name"], required=True) }}
         </div>
         {% if not self_row %}
         {#- The service still refuses a hand-built post; the hiding avoids
@@ -42,9 +40,6 @@
       </form>
       {% if row_errors.get(row.id, {}).get("username") %}
       <p class="mt-1 text-xs text-rose-600">{{ row_errors[row.id]["username"] }}</p>
-      {% endif %}
-      {% if row_errors.get(row.id, {}).get("full_name") %}
-      <p class="mt-1 text-xs text-rose-600">{{ row_errors[row.id]["full_name"] }}</p>
       {% endif %}
       {% if row_messages.get(row.id) %}
       <p class="mt-1 text-xs text-rose-600">{{ row_messages[row.id] }}</p>
@@ -107,7 +102,6 @@
   <form method="post" action="/admin/users" class="mt-3 space-y-3">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     {{ field("Username", "username", text_input("username", value=add_username, required=True), error=add_errors.get("username")) }}
-    {{ field("Full name", "full_name", text_input("full_name", value=add_full_name, required=True), error=add_errors.get("full_name")) }}
     {#- The password fields re-render empty on error, like the row forms. -#}
     {{ field("Password", "password", text_input("password", type="password", required=True), error=add_errors.get("password")) }}
     {{ field("Confirm password", "password_confirm", text_input("password_confirm", type="password", required=True), error=add_errors.get("password_confirm")) }}

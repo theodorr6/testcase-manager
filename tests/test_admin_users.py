@@ -80,7 +80,6 @@ def test_an_admin_cannot_demote_themselves(admin_client: TestClient, db_session:
         f"{USERS}/{admin.id}",
         data={
             "username": admin.username,
-            "full_name": admin.full_name,
             "csrf_token": _token(admin_client),
         },
     )
@@ -109,7 +108,7 @@ def test_the_last_active_admin_cannot_be_demoted_or_deactivated(
     admin_client: TestClient, db_session: Session
 ) -> None:
     # Two admins: deactivating the second is allowed while two are active...
-    second = create_user(db_session, "second_admin", "Second Admin", TEST_PASSWORD, is_admin=True)
+    second = create_user(db_session, "second_admin", TEST_PASSWORD, is_admin=True)
     response = admin_client.post(
         f"{USERS}/{second.id}/active",
         data={"is_active": "false", "csrf_token": _token(admin_client)},
@@ -126,7 +125,6 @@ def test_the_last_active_admin_cannot_be_demoted_or_deactivated(
         f"{USERS}/{admin.id}",
         data={
             "username": admin.username,
-            "full_name": admin.full_name,
             "csrf_token": _token(admin_client),
         },
     )
@@ -146,8 +144,8 @@ def test_last_active_admin_rule_holds_for_any_actor(db_session: Session) -> None
     # active admin left, even a different actor may not demote or deactivate
     # them (a deactivated admin is such an actor: the route would refuse them
     # anyway, but the service must not depend on that).
-    last = create_user(db_session, "last_admin", "Last Admin", TEST_PASSWORD, is_admin=True)
-    other = create_user(db_session, "other_admin", "Other Admin", TEST_PASSWORD, is_admin=True)
+    last = create_user(db_session, "last_admin", TEST_PASSWORD, is_admin=True)
+    other = create_user(db_session, "other_admin", TEST_PASSWORD, is_admin=True)
     set_active(db_session, other, is_active=False, actor=last)
 
     with pytest.raises(InsufficientAdminsError):
@@ -155,7 +153,6 @@ def test_last_active_admin_rule_holds_for_any_actor(db_session: Session) -> None
             db_session,
             last,
             username=last.username,
-            full_name=last.full_name,
             is_admin=False,
             actor=other,
         )
@@ -170,12 +167,11 @@ def test_with_two_active_admins_one_can_be_demoted(
 ) -> None:
     # Otherwise the previous tests would pass with a rule that forbids
     # everything: with two active admins, demoting one is allowed.
-    second = create_user(db_session, "second_admin", "Second Admin", TEST_PASSWORD, is_admin=True)
+    second = create_user(db_session, "second_admin", TEST_PASSWORD, is_admin=True)
     response = admin_client.post(
         f"{USERS}/{second.id}",
         data={
             "username": "second_admin",
-            "full_name": "Second Admin",
             "csrf_token": _token(admin_client),
         },
     )
@@ -207,14 +203,27 @@ def test_user_routes_return_403_for_a_non_admin(authed_client: TestClient) -> No
         assert authed_client.post(path, data={"username": "Nope"}).status_code == 403
 
 
+def test_every_admin_page_links_to_the_other_two(admin_client: TestClient) -> None:
+    # The three admin screens must be reachable by clicking (iteration 10, §2):
+    # before this, nothing linked to /admin/users and the page was lost.
+    for page, others in {
+        USERS: ("/admin/teams", "/admin/types"),
+        "/admin/teams": (USERS, "/admin/types"),
+        "/admin/types": (USERS, "/admin/teams"),
+    }.items():
+        html = admin_client.get(page).text
+        for other in others:
+            assert f'href="{other}"' in html, f"{page} does not link to {other}"
+
+
 # --- list ---------------------------------------------------------------------
 
 
 def test_list_shows_every_state_and_never_a_hash(
     admin_client: TestClient, db_session: Session
 ) -> None:
-    create_user(db_session, "plain_user", "Plain User", TEST_PASSWORD)
-    away = create_user(db_session, "away_user", "Away User", TEST_PASSWORD)
+    create_user(db_session, "plain_user", TEST_PASSWORD)
+    away = create_user(db_session, "away_user", TEST_PASSWORD)
     away.is_active = False
     db_session.commit()
 
@@ -252,7 +261,6 @@ def test_created_user_can_sign_in_with_the_given_password(
         USERS,
         data={
             "username": "new_qa",
-            "full_name": "New QA",
             "password": "new-pass-123",
             "password_confirm": "new-pass-123",
             "csrf_token": _token(admin_client),
@@ -270,14 +278,13 @@ def test_created_user_can_sign_in_with_the_given_password(
 def test_create_duplicate_username_renders_error_and_creates_nothing(
     admin_client: TestClient, db_session: Session
 ) -> None:
-    create_user(db_session, "alice", "Alice", TEST_PASSWORD)
+    create_user(db_session, "alice", TEST_PASSWORD)
     for attempt in ("alice", "Alice", "ALICE"):
         response = admin_client.post(
             USERS,
             data={
                 "username": attempt,
-                "full_name": "Alice Again",
-                # 12+ characters so the password minimum doesn't fire first.
+                # 6+ characters so the password minimum doesn't fire first.
                 "password": "pw-one-two-three",
                 "password_confirm": "pw-one-two-three",
                 "csrf_token": _token(admin_client),
@@ -298,7 +305,6 @@ def test_create_with_badly_formatted_username_renders_error_not_500(
         USERS,
         data={
             "username": bad,
-            "full_name": "Bad Name",
             "password": "pw-one",
             "password_confirm": "pw-one",
             "csrf_token": _token(admin_client),
@@ -318,7 +324,6 @@ def test_create_with_mismatched_passwords_renders_error_and_creates_nothing(
         USERS,
         data={
             "username": "mismatch",
-            "full_name": "Mismatch",
             "password": "s3cret-one",
             "password_confirm": "s3cret-two",
             "csrf_token": _token(admin_client),
@@ -339,19 +344,17 @@ def test_create_with_mismatched_passwords_renders_error_and_creates_nothing(
 def test_renaming_a_user_changes_the_login_name(
     admin_client: TestClient, client: TestClient, db_session: Session
 ) -> None:
-    target = create_user(db_session, "old_name", "Old Name", TEST_PASSWORD)
+    target = create_user(db_session, "old_name", TEST_PASSWORD)
     response = admin_client.post(
         f"{USERS}/{target.id}",
         data={
             "username": "New_Name",
-            "full_name": "New Name",
             "csrf_token": _token(admin_client),
         },
     )
     assert response.status_code == 303
     db_session.expire_all()
     assert target.username == "new_name"
-    assert target.full_name == "New Name"
 
     # The old name no longer signs in (attempted while the client is still
     # anonymous: a signed-in GET /login carries no CSRF input).
@@ -362,13 +365,12 @@ def test_renaming_a_user_changes_the_login_name(
 def test_rename_to_an_existing_case_insensitive_username_renders_field_error(
     admin_client: TestClient, db_session: Session
 ) -> None:
-    alice = create_user(db_session, "alice", "Alice", TEST_PASSWORD)
-    bob = create_user(db_session, "bob", "Bob", TEST_PASSWORD)
+    alice = create_user(db_session, "alice", TEST_PASSWORD)
+    bob = create_user(db_session, "bob", TEST_PASSWORD)
     response = admin_client.post(
         f"{USERS}/{bob.id}",
         data={
             "username": "ALICE",
-            "full_name": "Bob",
             "csrf_token": _token(admin_client),
         },
     )
@@ -384,12 +386,11 @@ def test_rename_to_an_existing_case_insensitive_username_renders_field_error(
 def test_granting_and_removing_admin_takes_effect_on_the_next_request(
     admin_client: TestClient, client: TestClient, db_session: Session
 ) -> None:
-    target = create_user(db_session, "grant_me", "Grant Me", TEST_PASSWORD)
+    target = create_user(db_session, "grant_me", TEST_PASSWORD)
     response = admin_client.post(
         f"{USERS}/{target.id}",
         data={
             "username": "grant_me",
-            "full_name": "Grant Me",
             "is_admin": "on",
             "csrf_token": _token(admin_client),
         },
@@ -405,7 +406,6 @@ def test_granting_and_removing_admin_takes_effect_on_the_next_request(
         f"{USERS}/{target.id}",
         data={
             "username": "grant_me",
-            "full_name": "Grant Me",
             "csrf_token": _token(admin_client),
         },
     )
@@ -422,7 +422,7 @@ def test_granting_and_removing_admin_takes_effect_on_the_next_request(
 def test_setting_a_password_switches_the_working_password(
     admin_client: TestClient, client: TestClient, db_session: Session
 ) -> None:
-    target = create_user(db_session, "reset_me", "Reset Me", "old-password")
+    target = create_user(db_session, "reset_me", "old-password")
     response = admin_client.post(
         f"{USERS}/{target.id}/password",
         data={
@@ -440,7 +440,7 @@ def test_setting_a_password_switches_the_working_password(
 def test_set_password_mismatch_renders_error_and_changes_nothing(
     admin_client: TestClient, client: TestClient, db_session: Session
 ) -> None:
-    target = create_user(db_session, "reset_me", "Reset Me", "old-password")
+    target = create_user(db_session, "reset_me", "old-password")
     response = admin_client.post(
         f"{USERS}/{target.id}/password",
         data={
@@ -485,7 +485,7 @@ def test_deactivated_user_cannot_sign_in_and_existing_sessions_stop(
 def test_reactivating_a_user_restores_sign_in(
     client: TestClient, admin_client: TestClient, db_session: Session
 ) -> None:
-    target = create_user(db_session, "back_again", "Back Again", TEST_PASSWORD)
+    target = create_user(db_session, "back_again", TEST_PASSWORD)
     admin_client.post(
         f"{USERS}/{target.id}/active",
         data={"is_active": "false", "csrf_token": _token(admin_client)},
@@ -505,19 +505,16 @@ def test_reactivating_a_user_restores_sign_in(
 def test_posts_without_csrf_return_403_and_change_nothing(
     admin_client: TestClient, db_session: Session
 ) -> None:
-    target = create_user(db_session, "csrf_me", "Csrf Me", TEST_PASSWORD)
+    target = create_user(db_session, "csrf_me", TEST_PASSWORD)
     assert (
         admin_client.post(
             USERS,
-            data={"username": "no_token", "full_name": "No Token", "password": "x"},
+            data={"username": "no_token", "password": "x"},
         ).status_code
         == 403
     )
     assert (
-        admin_client.post(
-            f"{USERS}/{target.id}", data={"username": "csrf_me", "full_name": "Hacked"}
-        ).status_code
-        == 403
+        admin_client.post(f"{USERS}/{target.id}", data={"username": "csrf_me"}).status_code == 403
     )
     assert (
         admin_client.post(
@@ -530,7 +527,7 @@ def test_posts_without_csrf_return_403_and_change_nothing(
         == 403
     )
     db_session.expire_all()
-    assert target.full_name == "Csrf Me"
+    assert target.username == "csrf_me"
     assert target.is_active is True
     assert verify_password(target.password_hash, TEST_PASSWORD)
     assert get_by_username(db_session, "no_token") is None
@@ -546,7 +543,7 @@ def test_unknown_user_id_returns_404(admin_client: TestClient) -> None:
 
 
 def test_cli_reset_password_stdin_changes_the_password(db_session: Session, monkeypatch) -> None:
-    target = create_user(db_session, "cli_reset", "CLI Reset", "old-password")
+    target = create_user(db_session, "cli_reset", "old-password")
 
     def _no_prompts(*_args, **_kwargs) -> str:
         raise AssertionError("getpass must not be called with --password-stdin")
@@ -579,7 +576,7 @@ def test_cli_reset_password_unknown_username_is_a_clean_message(
 
 
 def test_create_user_service_raises_on_case_insensitive_duplicate(db_session: Session) -> None:
-    create_user(db_session, "alice", "Alice", TEST_PASSWORD)
+    create_user(db_session, "alice", TEST_PASSWORD)
     with pytest.raises(DuplicateUsernameError):
-        create_user(db_session, "ALICE", "Alice Copy", TEST_PASSWORD)
-    assert get_by_username(db_session, "alice").full_name == "Alice"
+        create_user(db_session, "ALICE", TEST_PASSWORD)
+    assert get_by_username(db_session, "alice") is not None

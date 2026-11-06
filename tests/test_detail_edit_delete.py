@@ -114,7 +114,7 @@ def test_detail_shows_fields_labels_steps_and_author(
     assert positions == sorted(positions)
     # Footer: who created it.
     (author,) = db_session.scalars(select(User).where(User.username == "author")).all()
-    assert author.full_name in html
+    assert author.username in html
 
 
 def test_detail_empty_prerequisites_and_description_are_not_bare_blank(

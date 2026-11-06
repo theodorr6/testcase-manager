@@ -102,31 +102,16 @@ def _user_username(value: str) -> str:
     return value
 
 
-def _user_full_name(value: str) -> str:
-    value = value.strip()
-    if not value:
-        raise ValueError("required")
-    if len(value) > 120:
-        raise ValueError("full name must be 120 characters or fewer")
-    return value
-
-
 class UserForm(BaseModel):
     """The per-row update form on /admin/users (iteration 8b, spec.md §6)."""
 
     username: str
-    full_name: str
     is_admin: bool
 
     @field_validator("username")
     @classmethod
     def _username(cls, value: str) -> str:
         return _user_username(value)
-
-    @field_validator("full_name")
-    @classmethod
-    def _full_name(cls, value: str) -> str:
-        return _user_full_name(value)
 
 
 class UserCreateForm(UserForm):
@@ -198,25 +183,11 @@ class TestCaseTypeForm(BaseModel):
     """The add/rename forms on /admin/types (iteration 8a, spec.md §6)."""
 
     name: str
-    sort_order: int
 
     @field_validator("name")
     @classmethod
     def _name(cls, value: str) -> str:
         return _managed_list_name(value)
-
-    @field_validator("sort_order", mode="before")
-    @classmethod
-    def _sort_order(cls, value: object) -> int:
-        # A blank sort order is legitimate ("no preference"), and a hand-built
-        # request may send anything: both must land on the field as a message,
-        # never in int() with a 500.
-        if value is None or str(value).strip() == "":
-            return 0
-        try:
-            return int(value)
-        except (TypeError, ValueError):
-            raise ValueError("sort order must be a whole number") from None
 
 
 def field_errors(validation_error: ValidationError) -> dict[str, str]:
@@ -239,7 +210,6 @@ def field_errors(validation_error: ValidationError) -> dict[str, str]:
                     "type_id": "Type",
                     "team_id": "Team",
                     "username": "Username",
-                    "full_name": "Full name",
                     "password": "Password",
                     "password_confirm": "Password confirmation",
                 }.get(field, field)

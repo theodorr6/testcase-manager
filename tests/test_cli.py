@@ -28,20 +28,19 @@ def test_create_user_reads_password_from_stdin_without_prompting(
     # persists in the session DB like the other fixtures' users do.
     monkeypatch.setattr(cli, "SessionLocal", lambda: db_session)
 
-    cli.main(["create-user", "--username", "cli_probe", "--name", "CLI Probe", "--password-stdin"])
+    cli.main(["create-user", "--username", "cli_probe", "--password-stdin"])
 
     user = get_by_username(db_session, "cli_probe")
     assert user is not None
-    assert user.full_name == "CLI Probe"
     assert verify_password(user.password_hash, "stdin-secret")
 
 
 def test_create_user_stdin_strips_the_trailing_newline(db_session: Session, monkeypatch) -> None:
-    # 12+ characters: the password minimum (spec.md §8, iteration 9a).
+    # 6+ characters: the password minimum (spec.md §8).
     monkeypatch.setattr(sys, "stdin", io.StringIO("trailing-newline\n"))
     monkeypatch.setattr(cli, "SessionLocal", lambda: db_session)
 
-    cli.main(["create-user", "--username", "cli_trim", "--name", "CLI Trim", "--password-stdin"])
+    cli.main(["create-user", "--username", "cli_trim", "--password-stdin"])
 
     user = get_by_username(db_session, "cli_trim")
     assert user is not None

@@ -1,6 +1,6 @@
 """Iteration 9a — hardening.
 
-The 12-character password minimum (spec.md §8), the explicit session
+The 6-character password minimum (spec.md §8), the explicit session
 max_age, the styled error pages, the /_design gate and the security
 headers. Expected values come from the spec, so these tests can disagree
 with the code.
@@ -17,13 +17,13 @@ from app.models.user import User
 from app.services.users import create_user, get_by_username
 from tests.conftest import TEST_PASSWORD, _csrf_token, login
 
-MINIMUM_MESSAGE = "Password must be at least 12 characters."
+MINIMUM_MESSAGE = "Password must be at least 6 characters."
 
 
 # --- 1. password minimum ---------------------------------------------------------
 
 
-@pytest.mark.parametrize("password", ["a" * 11, "a" * 12])
+@pytest.mark.parametrize("password", ["a" * 5, "a" * 6])
 def test_create_form_password_minimum(
     admin_client: TestClient, db_session: Session, password: str
 ) -> None:
@@ -31,13 +31,12 @@ def test_create_form_password_minimum(
         "/admin/users",
         data={
             "username": "min_pass",
-            "full_name": "Min Pass",
             "password": password,
             "password_confirm": password,
             "csrf_token": _csrf_token(admin_client.get("/admin/users").text),
         },
     )
-    if len(password) < 12:
+    if len(password) < 6:
         assert response.status_code == 400
         assert MINIMUM_MESSAGE in response.text
         assert get_by_username(db_session, "min_pass") is None
@@ -46,11 +45,11 @@ def test_create_form_password_minimum(
         assert get_by_username(db_session, "min_pass") is not None
 
 
-@pytest.mark.parametrize("password", ["b" * 11, "b" * 12])
+@pytest.mark.parametrize("password", ["b" * 5, "b" * 6])
 def test_set_password_form_password_minimum(
     admin_client: TestClient, db_session: Session, password: str
 ) -> None:
-    target = create_user(db_session, "pw_target", "PW Target", TEST_PASSWORD)
+    target = create_user(db_session, "pw_target", TEST_PASSWORD)
     response = admin_client.post(
         f"/admin/users/{target.id}/password",
         data={
@@ -59,7 +58,7 @@ def test_set_password_form_password_minimum(
             "csrf_token": _csrf_token(admin_client.get("/admin/users").text),
         },
     )
-    if len(password) < 12:
+    if len(password) < 6:
         assert response.status_code == 400
         assert MINIMUM_MESSAGE in response.text
         # the working password is untouched
@@ -70,14 +69,14 @@ def test_set_password_form_password_minimum(
         assert verify_password(target.password_hash, password)
 
 
-@pytest.mark.parametrize("password", ["c" * 11, "c" * 12])
+@pytest.mark.parametrize("password", ["c" * 5, "c" * 6])
 def test_create_user_service_password_minimum(db_session: Session, password: str) -> None:
-    if len(password) < 12:
+    if len(password) < 6:
         with pytest.raises(PasswordTooShortError, match=MINIMUM_MESSAGE):
-            create_user(db_session, "svc_min", "Svc Min", password)
+            create_user(db_session, "svc_min", password)
         assert get_by_username(db_session, "svc_min") is None
     else:
-        user = create_user(db_session, "svc_min", "Svc Min", password)
+        user = create_user(db_session, "svc_min", password)
         assert verify_password(user.password_hash, password)
 
 
@@ -88,9 +87,7 @@ def test_existing_short_password_still_signs_in(client: TestClient, db_session: 
     # The hash is written directly, because every path that SETS a password
     # now refuses a short one. Getting this backwards locks out the only
     # admin (acceptance 4).
-    db_session.add(
-        User(username="legacy", full_name="Legacy", password_hash=hash_password("legacy1"))
-    )
+    db_session.add(User(username="legacy", password_hash=hash_password("legacy1")))
     db_session.commit()
     login(client, "legacy", "legacy1")
 
@@ -99,7 +96,7 @@ def test_existing_short_password_still_signs_in(client: TestClient, db_session: 
 
 
 def test_session_cookie_max_age_is_14_days(client: TestClient, db_session: Session) -> None:
-    create_user(db_session, "aged", "Aged", TEST_PASSWORD)
+    create_user(db_session, "aged", TEST_PASSWORD)
     response = client.post(
         "/login",
         data={

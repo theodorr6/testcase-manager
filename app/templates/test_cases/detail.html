@@ -78,9 +78,9 @@
 
 <p class="mt-4 text-xs text-slate-500">
   {#- SQLite hands these back naive; they are UTC (progress.md, Known issues). -#}
-  Created by {{ case.author.full_name }} on {{ case.created_at.strftime("%d %b %Y, %H:%M") }} UTC
+  Created by {{ case.author.username }} on {{ case.created_at.strftime("%d %b %Y, %H:%M") }} UTC
   {% if case.updated_by %}
-  · Last updated by {{ case.updated_by.full_name }} on {{ case.updated_at.strftime("%d %b %Y, %H:%M") }} UTC
+  · Last updated by {{ case.updated_by.username }} on {{ case.updated_at.strftime("%d %b %Y, %H:%M") }} UTC
   {% endif %}
 </p>
 {% endblock %}

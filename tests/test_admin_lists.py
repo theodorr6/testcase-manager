@@ -356,35 +356,42 @@ def test_editing_a_case_with_inactive_team_without_touching_it_keeps_the_team(
 def test_admin_sees_types_list_including_inactive(
     admin_client: TestClient, db_session: Session
 ) -> None:
-    db_session.add(TestCaseType(name="Load", sort_order=9, is_active=False))
+    db_session.add(TestCaseType(name="Load", is_active=False))
     db_session.commit()
     html = admin_client.get(TYPES).text
     for name in ("Sanity", "Smoke", "Regression", "Load"):
         assert name in html
     assert "Inactive" in html
-    # Active rows sort before inactive ones, so the seeded three come first.
+    # Rows order by id (spec.md §6), so the seeded three come first.
     assert html.index("Load") > html.index("Regression")
 
 
-def test_create_type_with_sort_order_places_it_in_the_select(
+def test_types_list_in_insertion_order_and_new_type_appends_last(
     admin_client: TestClient, authed_client: TestClient, db_session: Session
 ) -> None:
+    # spec.md §6: types order by id, so the seeded three read in insertion
+    # order, and a newly created type appears last in the Type select.
+    assert _select_options(_new_form(authed_client), "type_id") == [
+        "Sanity",
+        "Smoke",
+        "Regression",
+    ]
+
     response = admin_client.post(
-        TYPES,
-        data={"name": "Load", "sort_order": "0", "csrf_token": _csrf(admin_client.get(TYPES).text)},
+        TYPES, data={"name": "Load", "csrf_token": _csrf(admin_client.get(TYPES).text)}
     )
     assert response.status_code == 303
     assert response.headers["location"] == TYPES
 
     db_session.expire_all()
     (load,) = [test_type for test_type in _types(db_session) if test_type.name == "Load"]
-    assert load.sort_order == 0
-    # Lower sort_order first: Load leads the create form's type select.
+    others = [test_type.id for test_type in _types(db_session) if test_type.name != "Load"]
+    assert load.id > max(others)
     assert _select_options(_new_form(authed_client), "type_id") == [
-        "Load",
         "Sanity",
         "Smoke",
         "Regression",
+        "Load",
     ]
 
 
@@ -393,11 +400,7 @@ def test_duplicate_type_name_renders_field_error_and_creates_nothing(
 ) -> None:
     response = admin_client.post(
         TYPES,
-        data={
-            "name": "Smoke",
-            "sort_order": "0",
-            "csrf_token": _csrf(admin_client.get(TYPES).text),
-        },
+        data={"name": "Smoke", "csrf_token": _csrf(admin_client.get(TYPES).text)},
     )
     assert response.status_code == 400
     assert "already exists" in response.text
@@ -410,11 +413,7 @@ def test_type_name_differing_only_in_case_renders_field_error_not_integrity_erro
 ) -> None:
     response = admin_client.post(
         TYPES,
-        data={
-            "name": "SMOKE",
-            "sort_order": "0",
-            "csrf_token": _csrf(admin_client.get(TYPES).text),
-        },
+        data={"name": "SMOKE", "csrf_token": _csrf(admin_client.get(TYPES).text)},
     )
     assert response.status_code == 400
     assert "already exists" in response.text
@@ -427,27 +426,10 @@ def test_blank_type_name_renders_error_and_creates_nothing(
 ) -> None:
     response = admin_client.post(
         TYPES,
-        data={"name": "  ", "sort_order": "0", "csrf_token": _csrf(admin_client.get(TYPES).text)},
+        data={"name": "  ", "csrf_token": _csrf(admin_client.get(TYPES).text)},
     )
     assert response.status_code == 400
     assert "Name is required." in response.text
-    db_session.expire_all()
-    assert len(_types(db_session)) == 3
-
-
-def test_non_numeric_sort_order_renders_field_error_not_500(
-    admin_client: TestClient, db_session: Session
-) -> None:
-    response = admin_client.post(
-        TYPES,
-        data={
-            "name": "Load",
-            "sort_order": "banana",
-            "csrf_token": _csrf(admin_client.get(TYPES).text),
-        },
-    )
-    assert response.status_code == 400
-    assert "sort order" in response.text.lower()
     db_session.expire_all()
     assert len(_types(db_session)) == 3
 
@@ -461,11 +443,7 @@ def test_renaming_a_type_changes_the_name_and_cases_follow(
     sanity = next(test_type for test_type in _types(db_session) if test_type.name == "Sanity")
     response = admin_client.post(
         f"{TYPES}/{sanity.id}",
-        data={
-            "name": "Sanity Check",
-            "sort_order": str(sanity.sort_order),
-            "csrf_token": _csrf(admin_client.get(TYPES).text),
-        },
+        data={"name": "Sanity Check", "csrf_token": _csrf(admin_client.get(TYPES).text)},
     )
     assert response.status_code == 303
 
@@ -473,27 +451,6 @@ def test_renaming_a_type_changes_the_name_and_cases_follow(
     assert sanity.name == "Sanity Check"
     detail = authed_client.get(f"/test-cases/{test_cases[2].id}").text
     assert "Sanity Check" in detail
-
-
-def test_renaming_a_type_stores_the_new_sort_order(
-    admin_client: TestClient, authed_client: TestClient, db_session: Session
-) -> None:
-    load = TestCaseType(name="Load", sort_order=7)
-    db_session.add(load)
-    db_session.commit()
-    response = admin_client.post(
-        f"{TYPES}/{load.id}",
-        data={"name": "Load", "sort_order": "2", "csrf_token": _csrf(admin_client.get(TYPES).text)},
-    )
-    assert response.status_code == 303
-    db_session.expire_all()
-    assert load.sort_order == 2
-    # Ties break by name: at sort_order 2, Load sorts before Smoke.
-    assert _select_options(_new_form(authed_client), "type_id")[:3] == [
-        "Sanity",
-        "Load",
-        "Smoke",
-    ]
 
 
 def test_deactivating_a_type_hides_it_but_keeps_its_cases(
@@ -550,11 +507,7 @@ def test_editing_a_case_with_inactive_type_without_touching_it_keeps_the_type(
 def test_type_rename_unknown_id_returns_404(admin_client: TestClient) -> None:
     response = admin_client.post(
         f"{TYPES}/999999",
-        data={
-            "name": "Ghost",
-            "sort_order": "0",
-            "csrf_token": _csrf(admin_client.get(TYPES).text),
-        },
+        data={"name": "Ghost", "csrf_token": _csrf(admin_client.get(TYPES).text)},
     )
     assert response.status_code == 404
 
@@ -562,7 +515,7 @@ def test_type_rename_unknown_id_returns_404(admin_client: TestClient) -> None:
 def test_type_create_without_csrf_returns_403_and_creates_nothing(
     admin_client: TestClient, db_session: Session
 ) -> None:
-    response = admin_client.post(TYPES, data={"name": "No token", "sort_order": "0"})
+    response = admin_client.post(TYPES, data={"name": "No token"})
     assert response.status_code == 403
     db_session.expire_all()
     assert len(_types(db_session)) == 3

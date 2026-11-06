@@ -145,7 +145,7 @@ def test_cases(db_session: Session) -> list[TestCase]:
     without; names are distinguishable so list tests can assert per row.
     Nothing seeds teams or test cases, so the fixture creates both.
     """
-    author = create_user(db_session, "author", "Case Author", TEST_PASSWORD)
+    author = create_user(db_session, "author", TEST_PASSWORD)
     payments = Team(name="Payments")
     identity = Team(name="Identity")
     db_session.add_all([payments, identity])
@@ -187,7 +187,7 @@ def test_cases(db_session: Session) -> list[TestCase]:
 @pytest.fixture
 def user(db_session: Session) -> User:
     """An active, non-admin user with a known password."""
-    return create_user(db_session, TEST_USERNAME, "Test User", TEST_PASSWORD)
+    return create_user(db_session, TEST_USERNAME, TEST_PASSWORD)
 
 
 def login(client: TestClient, username: str, password: str) -> None:
@@ -210,7 +210,7 @@ def authed_client(db_session: Session) -> Iterator[TestClient]:
     """A client that is already signed in as the `user` fixture's user."""
     app = _build_app(db_session)
     with TestClient(app, follow_redirects=False) as test_client:
-        user = create_user(db_session, TEST_USERNAME, "Test User", TEST_PASSWORD)
+        user = create_user(db_session, TEST_USERNAME, TEST_PASSWORD)
         login(test_client, user.username, TEST_PASSWORD)
         yield test_client
     app.dependency_overrides.clear()
@@ -221,7 +221,7 @@ def admin_client(db_session: Session) -> Iterator[TestClient]:
     """A client already signed in as a throwaway admin user."""
     app = _build_app(db_session)
     with TestClient(app, follow_redirects=False) as test_client:
-        admin = create_user(db_session, ADMIN_USERNAME, "Test Admin", TEST_PASSWORD, is_admin=True)
+        admin = create_user(db_session, ADMIN_USERNAME, TEST_PASSWORD, is_admin=True)
         login(test_client, admin.username, TEST_PASSWORD)
         yield test_client
     app.dependency_overrides.clear()

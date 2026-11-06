@@ -96,7 +96,7 @@ def test_wrong_password_and_unknown_username_show_the_same_message(
 
 
 def test_deactivated_user_is_rejected(client: TestClient, db_session: Session) -> None:
-    deactivated = create_user(db_session, "deactivated", "Offboarded", TEST_PASSWORD)
+    deactivated = create_user(db_session, "deactivated", TEST_PASSWORD)
     deactivated.is_active = False
     db_session.commit()
     assert _attempt(client, deactivated.username, TEST_PASSWORD)
@@ -131,7 +131,7 @@ def test_require_admin_rejects_non_admin(client: TestClient, user: User) -> None
 
 
 def test_require_admin_allows_admin(client: TestClient, db_session: Session) -> None:
-    admin = create_user(db_session, "admin", "Test Admin", TEST_PASSWORD, is_admin=True)
+    admin = create_user(db_session, "admin", TEST_PASSWORD, is_admin=True)
     login(client, admin.username, TEST_PASSWORD)
     assert client.get("/admin/teams").status_code == 200
 
@@ -209,4 +209,3 @@ def test_session_cookie_carries_no_user_data(client: TestClient, user: User) -> 
     # session may hold user_id and the CSRF token and nothing else (spec.md §8).
     payload = _session_payload(raw)
     assert user.username.encode() not in payload
-    assert user.full_name.encode() not in payload

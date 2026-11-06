@@ -65,7 +65,6 @@ def _users_context(
     active_errors: dict[int, str] | None = None,
     add_errors: dict[str, str] | None = None,
     add_username: str = "",
-    add_full_name: str = "",
     add_is_admin: bool = False,
 ) -> dict[str, object]:
     return {
@@ -79,7 +78,6 @@ def _users_context(
         "active_errors": active_errors or {},
         "add_errors": add_errors or {},
         "add_username": add_username,
-        "add_full_name": add_full_name,
         "add_is_admin": add_is_admin,
     }
 
@@ -102,12 +100,10 @@ async def create_user_account(
 ) -> Response:
     form = await request.form()
     username_value = str(form.get("username", ""))
-    full_name_value = str(form.get("full_name", ""))
     is_admin = "is_admin" in form
     try:
         data = UserCreateForm(
             username=username_value,
-            full_name=full_name_value,
             password=str(form.get("password", "")),
             password_confirm=str(form.get("password_confirm", "")),
             is_admin=is_admin,
@@ -120,16 +116,13 @@ async def create_user_account(
                 db,
                 add_errors=_add_errors(exc),
                 add_username=username_value,
-                add_full_name=full_name_value,
                 add_is_admin=is_admin,
             ),
             user=user,
             status_code=400,
         )
     try:
-        users_service.create_user(
-            db, data.username, data.full_name, data.password, is_admin=data.is_admin
-        )
+        users_service.create_user(db, data.username, data.password, is_admin=data.is_admin)
     except DuplicateUsernameError:
         return render(
             request,
@@ -138,7 +131,6 @@ async def create_user_account(
                 db,
                 add_errors={"username": "A user with this username already exists."},
                 add_username=data.username,
-                add_full_name=data.full_name,
                 add_is_admin=data.is_admin,
             ),
             user=user,
@@ -160,11 +152,10 @@ async def update_user_account(
         raise HTTPException(status_code=404, detail="User not found")
     form = await request.form()
     username_value = str(form.get("username", ""))
-    full_name_value = str(form.get("full_name", ""))
     is_admin = "is_admin" in form
-    retyped = {"username": username_value, "full_name": full_name_value, "is_admin": is_admin}
+    retyped = {"username": username_value, "is_admin": is_admin}
     try:
-        data = UserForm(username=username_value, full_name=full_name_value, is_admin=is_admin)
+        data = UserForm(username=username_value, is_admin=is_admin)
     except ValidationError as exc:
         return render(
             request,
@@ -177,12 +168,7 @@ async def update_user_account(
         )
     try:
         users_service.update_user(
-            db,
-            target,
-            username=data.username,
-            full_name=data.full_name,
-            is_admin=data.is_admin,
-            actor=user,
+            db, target, username=data.username, is_admin=data.is_admin, actor=user
         )
     except DuplicateUsernameError:
         return render(
@@ -413,9 +399,7 @@ def _types_context(
     active_errors: dict[int, str] | None = None,
     add_errors: dict[str, str] | None = None,
     add_name: str = "",
-    add_sort_order: str = "",
     rename_values: dict[int, str] | None = None,
-    rename_sort_values: dict[int, str] | None = None,
 ) -> dict[str, object]:
     return {
         "rows": types_service.list_all(db),
@@ -423,9 +407,7 @@ def _types_context(
         "active_errors": active_errors or {},
         "add_errors": add_errors or {},
         "add_name": add_name,
-        "add_sort_order": add_sort_order,
         "rename_values": rename_values or {},
-        "rename_sort_values": rename_sort_values or {},
     }
 
 
@@ -447,21 +429,18 @@ async def create_type(
 ) -> Response:
     form = await request.form()
     name_value = str(form.get("name", ""))
-    sort_value = str(form.get("sort_order", ""))
     try:
-        type_form = TestCaseTypeForm(name=name_value, sort_order=sort_value)
+        type_form = TestCaseTypeForm(name=name_value)
     except ValidationError as exc:
         return render(
             request,
             "admin/types.html",
-            _types_context(
-                db, add_errors=_add_errors(exc), add_name=name_value, add_sort_order=sort_value
-            ),
+            _types_context(db, add_errors=_add_errors(exc), add_name=name_value),
             user=user,
             status_code=400,
         )
     try:
-        types_service.create(db, name=type_form.name, sort_order=type_form.sort_order)
+        types_service.create(db, name=type_form.name)
     except DuplicateTypeNameError:
         return render(
             request,
@@ -470,7 +449,6 @@ async def create_type(
                 db,
                 add_errors={"name": "A type with this name already exists."},
                 add_name=type_form.name,
-                add_sort_order=sort_value,
             ),
             user=user,
             status_code=400,
@@ -491,9 +469,8 @@ async def rename_type(
         raise HTTPException(status_code=404, detail="Test case type not found")
     form = await request.form()
     name_value = str(form.get("name", ""))
-    sort_value = str(form.get("sort_order", ""))
     try:
-        type_form = TestCaseTypeForm(name=name_value, sort_order=sort_value)
+        type_form = TestCaseTypeForm(name=name_value)
     except ValidationError as exc:
         return render(
             request,
@@ -502,13 +479,12 @@ async def rename_type(
                 db,
                 row_errors={type_id: _add_errors(exc)},
                 rename_values={type_id: name_value},
-                rename_sort_values={type_id: sort_value},
             ),
             user=user,
             status_code=400,
         )
     try:
-        types_service.update(db, test_type, name=type_form.name, sort_order=type_form.sort_order)
+        types_service.update(db, test_type, name=type_form.name)
     except DuplicateTypeNameError:
         return render(
             request,
@@ -517,7 +493,6 @@ async def rename_type(
                 db,
                 row_errors={type_id: {"name": "A type with this name already exists."}},
                 rename_values={type_id: type_form.name},
-                rename_sort_values={type_id: str(type_form.sort_order)},
             ),
             user=user,
             status_code=400,

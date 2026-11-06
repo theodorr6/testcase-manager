@@ -13,7 +13,7 @@ from app.services.users import create_user
 
 
 def _make_user(session: Session, username: str = "alice") -> User:
-    user = User(username=username, full_name="Alice", password_hash="test-hash-not-real")
+    user = User(username=username, password_hash="test-hash-not-real")
     session.add(user)
     session.flush()
     return user
@@ -26,8 +26,8 @@ def _make_team(session: Session, name: str = "Backend") -> Team:
     return team
 
 
-def _make_type(session: Session, name: str = "Load", sort_order: int = 4) -> TestCaseType:
-    type_ = TestCaseType(name=name, sort_order=sort_order)
+def _make_type(session: Session, name: str = "Load") -> TestCaseType:
+    type_ = TestCaseType(name=name)
     session.add(type_)
     session.flush()
     return type_
@@ -48,12 +48,12 @@ def test_migration_creates_all_five_tables(db_engine: Engine) -> None:
     assert tables == {"users", "teams", "test_case_types", "test_cases", "test_steps"}
 
 
-def test_three_types_seeded_in_sort_order(db_session: Session) -> None:
+def test_three_types_seeded_in_insertion_order(db_session: Session) -> None:
     count = db_session.scalar(select(func.count()).select_from(TestCaseType))
     assert count == 3
-    types = db_session.scalars(select(TestCaseType).order_by(TestCaseType.sort_order)).all()
+    # spec.md §6: types order by id — insertion order — and new types append.
+    types = db_session.scalars(select(TestCaseType).order_by(TestCaseType.id)).all()
     assert [type_.name for type_ in types] == ["Sanity", "Smoke", "Regression"]
-    assert [type_.sort_order for type_ in types] == [1, 2, 3]
     assert all(type_.is_active for type_ in types)
 
 
@@ -114,7 +114,7 @@ def test_nonexistent_team_id_raises(db_session: Session) -> None:
 
 def test_duplicate_username_raises(db_session: Session) -> None:
     _make_user(db_session, "dup")
-    db_session.add(User(username="dup", full_name="Bob", password_hash="test-hash-not-real"))
+    db_session.add(User(username="dup", password_hash="test-hash-not-real"))
     with pytest.raises(IntegrityError):
         db_session.flush()
 
@@ -164,14 +164,14 @@ def test_username_stored_lowercase(db_session: Session) -> None:
 )
 def test_invalid_username_rejected(db_session: Session, bad: str) -> None:
     with pytest.raises(ValueError):
-        db_session.add(User(username=bad, full_name="Bad", password_hash="x"))
+        db_session.add(User(username=bad, password_hash="x"))
         db_session.flush()
 
 
 @pytest.mark.parametrize("bad", ["ab", "qa@x"])
 def test_create_user_rejects_bad_username_and_writes_nothing(db_session: Session, bad: str) -> None:
     with pytest.raises(ValueError):
-        create_user(db_session, bad, "Bad User", "irrelevant-password")
+        create_user(db_session, bad, "irrelevant-password")
     assert db_session.scalar(select(func.count()).select_from(User)) == 0
 
 

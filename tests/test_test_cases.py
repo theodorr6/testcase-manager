@@ -9,7 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.models.test_case import TestCase
-from tests.conftest import set_settings
+from tests.conftest import TEST_USERNAME, set_settings
 
 LIST = "/test-cases"
 
@@ -119,6 +119,7 @@ def test_case_without_jira_key_renders_no_link(
 
 def test_list_shows_user_name_and_logout_form(authed_client: TestClient) -> None:
     html = authed_client.get(LIST).text
-    assert "Test User" in html
+    # The header shows the username (there is no full name, spec.md §6).
+    assert TEST_USERNAME in html
     assert 'action="/logout"' in html
     assert 'name="csrf_token"' in html
