@@ -2,12 +2,21 @@
 {% from "components/badges.html" import badge %}
 {% from "components/buttons.html" import button, link, link_button, nav_link %}
 {% from "components/forms.html" import select, text_input %}
+{% from "components/sidebar.html" import sidebar %}
 {% from "components/tables.html" import table, empty_state %}
 
 {% block title %}Test cases — Test Case Manager{% endblock %}
 
 {% block nav %}
 {{ nav_link("Test cases", href="/test-cases", active=True) }}
+{% endblock %}
+
+{#- Fills the sidebar block, and the layout block turns main into the
+    two-column grid: sidebar left at a fixed width, content right (11b, section 6). -#}
+{% block layout %}grid gap-6 md:grid-cols-[16rem_1fr]{% endblock %}
+
+{% block sidebar %}
+{{ sidebar(sidebar_teams, sidebar_all_count, selected_team_id, selected_folder_id, selected_unfiled) }}
 {% endblock %}
 
 {% block content %}
@@ -17,13 +26,21 @@
 </div>
 
 {#- A GET form on purpose: it changes nothing, needs no CSRF, and the result
-    stays linkable and bookmarkable (section 3). -#}
+    stays linkable and bookmarkable (section 3). The team dropdown is gone —
+    team selection is the sidebar's job, and two controls for one thing can
+    disagree (11b, section 4); the hidden inputs carry the current selection
+    through every submission, or a search would reset it. -#}
 <form method="get" action="/test-cases" class="mt-4 flex flex-wrap items-center gap-2">
+  {% if team_id %}
+  <input type="hidden" name="team_id" value="{{ team_id }}">
+  {% endif %}
+  {% if folder_id %}
+  <input type="hidden" name="folder_id" value="{{ folder_id }}">
+  {% endif %}
   <div class="min-w-56 flex-1">
     {{ text_input("q", value=q, placeholder="Search name and description") }}
   </div>
   <div class="w-36">{{ select("type_id", type_options, selected=type_id) }}</div>
-  <div class="w-36">{{ select("team_id", team_options, selected=team_id) }}</div>
   <div class="w-32">{{ select("automated", automated_options, selected=automated) }}</div>
   {{ button("Filter", variant="primary") }}
   {#- Carries the current query string: what downloads is what is on screen. -#}
@@ -34,7 +51,7 @@
 </form>
 
 {% if is_filtered %}
-<p class="mt-3 text-sm text-slate-500">{{ cases | length }} filtered test cases</p>
+<p class="mt-3 text-sm text-slate-500">{{ cases | length }} filtered test case{{ "s" if cases | length != 1 else "" }}</p>
 {% endif %}
 
 {% if cases %}
@@ -67,11 +84,20 @@
   {% endfor %}
   {% endcall %}
 </div>
-{% elif is_filtered %}
+{% elif has_filters %}
 <div class="mt-4">
   {#- Different from "no cases at all": the cases exist, none match, and the
-      remedy is to clear the filter (section 3). -#}
-  {{ empty_state("No test cases match the current filter.", link_button("Clear filter", href="/test-cases")) }}
+      remedy is to clear the filter — without losing the folder selection
+      (11b, section 7), which clear_url carries. -#}
+  {{ empty_state("No test cases match the current filter.", link_button("Clear filter", href=clear_url)) }}
+</div>
+{% elif folder_selection %}
+<div class="mt-4">
+  {{ empty_state("This folder is empty.") }}
+</div>
+{% elif has_selection %}
+<div class="mt-4">
+  {{ empty_state("No test cases in this team yet.") }}
 </div>
 {% else %}
 <div class="mt-4">

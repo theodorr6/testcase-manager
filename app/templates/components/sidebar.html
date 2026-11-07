@@ -1,0 +1,76 @@
+{#- Folder sidebar for the test case list (11b). The sidebar is links, not
+    state: the selection lives in the URL, and a page loaded without the
+    JavaScript of the rest of the app still navigates. -#}
+
+{% macro _item(href, label, count, active=False, muted=False, indent=False) -%}
+{#- rounded-md (not the larger radius) so the gap between items reads as
+    separation: with space-y-0.5 on the list, a hovering row touching the
+    selected one's highlight must not make the two blocks read as one. -#}
+<a href="{{ href }}"
+   class="flex items-center justify-between rounded-md py-1.5 pr-3 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 {{ 'pl-7' if indent else 'pl-3' }} {{ 'bg-indigo-50 font-medium text-indigo-700' if active else ('text-slate-400' if muted else 'text-slate-700 hover:bg-slate-100') }}">
+  <span>{{ label }}</span>
+  <span class="text-xs {{ 'text-indigo-600' if active else 'text-slate-400' }}">{{ count }}</span>
+</a>
+{%- endmacro %}
+
+{% macro all_item(count, active=False) -%}
+{{ _item("/test-cases", "All test cases", count, active=active) }}
+{%- endmacro %}
+
+{% macro team_item(team, active=False) -%}
+{{ _item(
+    "/test-cases?team_id=" ~ team.id,
+    team.name ~ (" (inactive)" if not team.is_active else ""),
+    team.count,
+    active=active,
+    muted=not team.is_active,
+) }}
+{%- endmacro %}
+
+{% macro folder_item(team, folder, active=False) -%}
+{{ _item(
+    "/test-cases?team_id=" ~ team.id ~ "&folder_id=" ~ folder.id,
+    folder.name,
+    folder.count,
+    active=active,
+    indent=True,
+) }}
+{%- endmacro %}
+
+{#- "none" is the unfiled sentinel in the query string (11b, section 3). -#}
+{% macro unfiled_item(team, count, active=False) -%}
+{{ _item(
+    "/test-cases?team_id=" ~ team.id ~ "&folder_id=none",
+    "Unfiled",
+    count,
+    active=active,
+    indent=True,
+) }}
+{%- endmacro %}
+
+{% macro sidebar(teams, all_count, selected_team_id=None, selected_folder_id=None, selected_unfiled=False) -%}
+{#- Spacing between items, not padding around them: a taller highlight is
+    worse than a gap, and the gap is what keeps a hovered row's background
+    from running into the selected row's (11b review). -#}
+<aside class="mb-6 md:mb-0">
+  <div class="space-y-0.5 rounded-lg border border-slate-200 bg-white p-2">
+    {{ all_item(all_count, active=selected_team_id is none and selected_folder_id is none and not selected_unfiled) }}
+    {% for team in teams %}
+    {{ team_item(team, active=selected_team_id == team.id and selected_folder_id is none and not selected_unfiled) }}
+    {% if team.folders or team.unfiled > 0 %}
+    {#- The nested folder list gets its own spacing container. -#}
+    <div class="space-y-0.5">
+      {% for folder in team.folders %}
+      {{ folder_item(team, folder, active=selected_folder_id == folder.id) }}
+      {% endfor %}
+      {#- An always-visible empty Unfiled row is noise: it appears while the
+          team has unfiled cases, and not a moment otherwise (11b, section 1). -#}
+      {% if team.unfiled > 0 %}
+      {{ unfiled_item(team, team.unfiled, active=selected_unfiled and selected_team_id == team.id) }}
+      {% endif %}
+    </div>
+    {% endif %}
+    {% endfor %}
+  </div>
+</aside>
+{%- endmacro %}

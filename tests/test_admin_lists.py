@@ -264,21 +264,26 @@ def test_deactivating_a_team_hides_it_but_keeps_its_cases(
     assert "Payments" in detail
 
 
-def test_deactivated_team_stays_a_filter_option_when_selected(
+def test_deactivated_team_stays_reachable_when_selected(
     admin_client: TestClient,
     authed_client: TestClient,
     db_session: Session,
     test_cases: list[TestCase],
 ) -> None:
-    # Iteration 7's _with_selected: a filter on a deactivated team must not
-    # reset itself to "Any" the moment the form is submitted again.
+    # Team selection is the sidebar's job now (11b, section 4): a deactivated
+    # team that still holds cases appears there, marked inactive, and the
+    # selection is visible rather than reset. (Iteration 7's _with_selected
+    # still guards the Type select on the filter bar.)
     (payments,) = [team for team in _teams(db_session) if team.name == "Payments"]
     admin_client.post(
         f"{TEAMS}/{payments.id}/active",
         data={"is_active": "false", "csrf_token": _csrf(admin_client.get(TEAMS).text)},
     )
     html = authed_client.get("/test-cases", params={"team_id": str(payments.id)}).text
-    assert f'<option value="{payments.id}" selected>Payments</option>' in html
+    link = re.search(rf'<a href="/test-cases\?team_id={payments.id}"[^>]*>', html)
+    assert link is not None, "deactivated team with cases missing from the sidebar"
+    assert "bg-indigo-50" in link.group(0)
+    assert "Payments (inactive)" in html
 
 
 def test_reactivating_a_team_puts_it_back_in_the_select(

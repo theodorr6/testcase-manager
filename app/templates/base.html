@@ -37,7 +37,18 @@
       </div>
     </header>
     <main class="max-w-6xl mx-auto px-4 py-6">
-      {% block content %}{% endblock %}
+      {#- The sidebar block is empty by default; a page that fills it also
+          fills the layout block, turning main into the two-column grid. On a
+          narrow screen the sidebar stacks above the content rather than
+          disappearing (11b, section 6). -#}
+      <div class="{% block layout %}{% endblock %}">
+        {% block sidebar %}{% endblock %}
+        {#- One wrapper div so the grid has exactly two children: unwrapped,
+            each top-level element of content would be dealt alternately
+            across the two columns. On pages with no sidebar it is a plain
+            div. -#}
+        <div>{% block content %}{% endblock %}</div>
+      </div>
     </main>
   </body>
 </html>

@@ -45,9 +45,9 @@ class TestCase(Base):
     # Two columns point at users.id, so SQLAlchemy needs the path told to it.
     type: Mapped[TestCaseType] = relationship()
     team: Mapped[Team] = relationship()
-    # overlaps silences SQLAlchemy's column-copy warning: Folder.cases and
-    # TestCase.folder both write test_cases.folder_id, which is intended.
-    folder: Mapped[Folder | None] = relationship(overlaps="cases")
+    # Paired with Folder.cases: both sides of one foreign key, so an
+    # assignment through either keeps the other side's collection in sync.
+    folder: Mapped[Folder | None] = relationship(back_populates="cases")
     author: Mapped[User] = relationship(foreign_keys=[author_id])
     updated_by: Mapped[User | None] = relationship(foreign_keys=[updated_by_id])
     steps: Mapped[list["TestStep"]] = relationship(

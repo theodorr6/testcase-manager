@@ -177,16 +177,14 @@ def test_filter_controls_come_back_selected(
     authed_client: TestClient, test_cases: list[TestCase], db_session: Session
 ) -> None:
     smoke = db_session.scalars(select(TestCaseType).where(TestCaseType.name == "Smoke")).one()
-    payments = db_session.scalars(select(Team).where(Team.name == "Payments")).one()
     html = authed_client.get(LIST, params={"q": "checkout", "type_id": str(smoke.id)}).text
     # The string-coercion path: the query value is a str, the option value an
     # int; only a coerced comparison can carry the selected state.
     assert re.search(r'<input type="text" name="q"[^>]*value="checkout"', html)
     assert f'<option value="{smoke.id}" selected>Smoke</option>' in html
-    # team_id was not chosen, so the blank "Any" option is what is selected.
-    team_select = re.search(r'<select name="team_id".*?</select>', html, re.S).group(0)
-    assert '<option value="" selected>Any</option>' in team_select
-    assert f'value="{payments.id}" selected' not in team_select
+    # The filter bar lost its Team dropdown to the sidebar (11b, section 4):
+    # two controls for one thing can disagree, and nobody knows which wins.
+    assert '<select name="team_id"' not in html
 
 
 def test_invalid_type_id_is_200_unfiltered(

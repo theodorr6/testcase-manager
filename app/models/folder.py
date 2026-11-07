@@ -31,5 +31,6 @@ class Folder(Base):
     # Deliberately no cascade: deleting a folder unfies its cases
     # (ON DELETE SET NULL on TestCase.folder_id), never deletes them.
     # The import is typing-only: test_case.py already imports from here,
-    # and a runtime import would be circular.
-    cases: Mapped[list["TestCase"]] = relationship()
+    # and a runtime import would be circular. Paired with TestCase.folder:
+    # both sides of one foreign key, so the two collections stay in sync.
+    cases: Mapped[list["TestCase"]] = relationship(back_populates="folder")

@@ -91,3 +91,52 @@ def count_cases(db: Session, folder_id: int) -> int:
         select(func.count()).select_from(TestCase).where(TestCase.folder_id == folder_id)
     )
     return int(count or 0)
+
+
+def sidebar_teams(db: Session) -> list[dict[str, object]]:
+    """The list page's sidebar: each team with its case count, its folders
+    with their counts, and its unfiled count (11b, section 1).
+
+    The counts come from ONE grouped query, and the tree is assembled in
+    Python. The obvious implementation — count per team, count per folder —
+    issues a query per folder, and this runs on every page load (section 2).
+    An inactive team appears only while it still holds cases: it is not a
+    place to file new work, but its existing cases must stay reachable.
+    """
+    counts: dict[int, dict[int | None, int]] = {}
+    for team_id, folder_id, total in db.execute(
+        select(TestCase.team_id, TestCase.folder_id, func.count()).group_by(
+            TestCase.team_id, TestCase.folder_id
+        )
+    ).all():
+        counts.setdefault(team_id, {})[folder_id] = total
+    teams = db.scalars(select(Team).order_by(Team.name)).all()
+    folders = db.scalars(select(Folder).order_by(Folder.team_id, func.lower(Folder.name))).all()
+    folders_by_team: dict[int, list[Folder]] = {}
+    for folder in folders:
+        folders_by_team.setdefault(folder.team_id, []).append(folder)
+
+    summary: list[dict[str, object]] = []
+    for team in teams:
+        team_counts = counts.get(team.id, {})
+        total = sum(team_counts.values())
+        if not team.is_active and total == 0:
+            continue
+        summary.append(
+            {
+                "id": team.id,
+                "name": team.name,
+                "is_active": team.is_active,
+                "count": total,
+                "folders": [
+                    {
+                        "id": folder.id,
+                        "name": folder.name,
+                        "count": team_counts.get(folder.id, 0),
+                    }
+                    for folder in folders_by_team.get(team.id, [])
+                ],
+                "unfiled": team_counts.get(None, 0),
+            }
+        )
+    return summary

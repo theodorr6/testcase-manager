@@ -2,6 +2,7 @@
 
 import csv
 import io
+from dataclasses import dataclass
 from datetime import date
 from urllib.parse import urlencode
 
@@ -28,19 +29,24 @@ from app.web.templates import render, templates
 router = APIRouter()
 
 
+def _active_types(db: Session) -> list[tuple[int, str]]:
+    """Active type option pairs, in insertion order (spec.md §6)."""
+    types = db.scalars(
+        select(TestCaseType)
+        .where(TestCaseType.is_active.is_(True))
+        .order_by(TestCaseType.id)  # insertion order (spec.md §6)
+    ).all()
+    return [(t.id, t.name) for t in types]
+
+
 def _active_options(db: Session) -> tuple[list[tuple[int, str]], list[tuple[int, str]]]:
     """(type, team) option pairs for the form selects, active rows only.
 
     A deactivated row is not an option; a submitted id for one is an error on
     the field, not a 500 (iteration 5a).
     """
-    types = db.scalars(
-        select(TestCaseType)
-        .where(TestCaseType.is_active.is_(True))
-        .order_by(TestCaseType.id)  # insertion order (spec.md §6)
-    ).all()
     teams = db.scalars(select(Team).where(Team.is_active.is_(True)).order_by(Team.name)).all()
-    return [(t.id, t.name) for t in types], [(t.id, t.name) for t in teams]
+    return _active_types(db), [(t.id, t.name) for t in teams]
 
 
 def _form_options(
@@ -68,14 +74,31 @@ def _form_options(
     return types, teams
 
 
-def _filters_from_query(
-    params: QueryParams,
-) -> tuple[str | None, int | None, int | None, bool | None]:
-    """(q, type_id, team_id, automated) from the list page's query string.
+@dataclass
+class ListFilters:
+    """The list page's query string, after degrading broken values (section 3).
 
-    Broken values degrade to absent rather than raising: these parameters
-    arrive from URLs someone may have edited or bookmarked, and a broken
-    link should show an unfiltered list, not an error page (section 2).
+    folder_id and unfiled are kept apart: a nullable id where None means
+    "no filter" cannot also express "filter for null" (11b, section 5).
+    """
+
+    q: str | None = None
+    type_id: int | None = None
+    team_id: int | None = None
+    folder_id: int | None = None
+    unfiled: bool = False
+    automated: bool | None = None
+
+
+def _filters_from_query(db: Session, params: QueryParams) -> ListFilters:
+    """The list page's query string, broken values degraded to absent.
+
+    These parameters arrive from URLs someone may have edited or bookmarked,
+    and a broken link should show an unfiltered list, not an error page
+    (iteration 7, section 2). The selection part — team_id and folder_id —
+    also degrades: a link to a deleted folder shows the full list. "none" is
+    the unfiled sentinel; real ids are integers, so there is no ambiguity
+    (11b, section 3).
     """
 
     def _as_int(name: str) -> int | None:
@@ -85,8 +108,41 @@ def _filters_from_query(
         except ValueError:
             return None
 
-    automated = {"true": True, "false": False}.get(params.get("automated") or "")
-    return params.get("q"), _as_int("type_id"), _as_int("team_id"), automated
+    filters = ListFilters(
+        q=params.get("q"),
+        type_id=_as_int("type_id"),
+        team_id=_as_int("team_id"),
+        automated={"true": True, "false": False}.get(params.get("automated") or ""),
+    )
+    if params.get("folder_id") == "none":
+        filters.unfiled = True
+    else:
+        filters.folder_id = _as_int("folder_id")
+    _validate_selection(db, filters)
+    return filters
+
+
+def _validate_selection(db: Session, filters: ListFilters) -> None:
+    """Existence checks the sidebar never produces but a bookmarked URL might.
+
+    A team or folder that no longer exists degrades to absent: the link shows
+    the unfiltered (or team-only) list, not a 422 or a 404 (11b, section 3).
+    A folder without a team supplies its own team — the folder already
+    determines its team. A folder from a different team than the one named is
+    an inconsistent pair, and the folder part is the part that is dropped.
+    """
+    if filters.team_id is not None and db.get(Team, filters.team_id) is None:
+        filters.team_id = None
+    if filters.folder_id is None:
+        return
+    folder = db.get(Folder, filters.folder_id)
+    if folder is None:
+        filters.folder_id = None
+        return
+    if filters.team_id is None:
+        filters.team_id = folder.team_id
+    elif folder.team_id != filters.team_id:
+        filters.folder_id = None
 
 
 # The automated select's rows: the query value is a string, and absent is "".
@@ -367,18 +423,49 @@ async def list_page(
     db: Session = Depends(get_db),
     user: User = Depends(require_login),
 ) -> HTMLResponse:
-    q, type_id, team_id, automated = _filters_from_query(request.query_params)
-    cases = search(db, q=q, type_id=type_id, team_id=team_id, automated=automated)
-    type_options, team_options = _active_options(db)
-    # The filter selects carry a blank "Any" row, and an inactive row that is
+    filters = _filters_from_query(db, request.query_params)
+    cases = search(
+        db,
+        q=filters.q,
+        type_id=filters.type_id,
+        team_id=filters.team_id,
+        folder_id=filters.folder_id,
+        unfiled=filters.unfiled,
+        automated=filters.automated,
+    )
+    # The filter bar lost its Team dropdown to the sidebar (11b, section 4);
+    # the Type select carries a blank "Any" row, and an inactive row that is
     # currently selected stays selectable so the filter cannot reset itself.
-    type_options = [("", "Any")] + _with_selected(type_options, type_id, db, TestCaseType)
-    team_options = [("", "Any")] + _with_selected(team_options, team_id, db, Team)
+    type_options = [("", "Any")] + _with_selected(
+        _active_types(db), filters.type_id, db, TestCaseType
+    )
+    sidebar = folders_service.sidebar_teams(db)
+    # "none" is the unfiled sentinel in the query string (11b, section 3).
+    folder_query = (
+        "none"
+        if filters.unfiled
+        else (str(filters.folder_id) if filters.folder_id is not None else "")
+    )
+    # The selection lives in the URL; clearing the filters must not lose it
+    # (11b, section 7), so the no-match state's clear keeps it.
+    clear_params: dict[str, str] = {}
+    if filters.team_id is not None:
+        clear_params["team_id"] = str(filters.team_id)
+    if folder_query:
+        clear_params["folder_id"] = folder_query
+    clear_query = urlencode(clear_params)
+    has_selection = filters.team_id is not None or filters.folder_id is not None or filters.unfiled
+    has_filters = (
+        bool((filters.q or "").strip())
+        or filters.type_id is not None
+        or filters.automated is not None
+    )
     export_params = {
-        "q": (q or "").strip(),
-        "type_id": "" if type_id is None else str(type_id),
-        "team_id": "" if team_id is None else str(team_id),
-        "automated": "" if automated is None else str(automated).lower(),
+        "q": (filters.q or "").strip(),
+        "type_id": "" if filters.type_id is None else str(filters.type_id),
+        "team_id": "" if filters.team_id is None else str(filters.team_id),
+        "folder_id": folder_query,
+        "automated": "" if filters.automated is None else str(filters.automated).lower(),
     }
     query_string = urlencode({k: v for k, v in export_params.items() if v})
     # The template may not read settings itself (spec.md §10); the Jira base
@@ -389,18 +476,27 @@ async def list_page(
         {
             "cases": cases,
             "jira_base_url": get_settings().JIRA_BASE_URL,
-            "q": q or "",
-            "type_id": "" if type_id is None else str(type_id),
-            "team_id": "" if team_id is None else str(team_id),
-            "automated": "" if automated is None else str(automated).lower(),
+            "q": filters.q or "",
+            "type_id": "" if filters.type_id is None else str(filters.type_id),
+            "team_id": "" if filters.team_id is None else str(filters.team_id),
+            "folder_id": folder_query,
+            "automated": "" if filters.automated is None else str(filters.automated).lower(),
             "type_options": type_options,
-            "team_options": team_options,
             "automated_options": AUTOMATED_OPTIONS,
             "export_url": "/test-cases/export.csv" + (f"?{query_string}" if query_string else ""),
-            "is_filtered": bool((q or "").strip())
-            or type_id is not None
-            or team_id is not None
-            or automated is not None,
+            "is_filtered": has_selection or has_filters,
+            "has_filters": has_filters,
+            "has_selection": has_selection,
+            "folder_selection": filters.folder_id is not None or filters.unfiled,
+            "clear_url": "/test-cases" + (f"?{clear_query}" if clear_query else ""),
+            # Named sidebar_teams: the sidebar macro is imported under the
+            # name `sidebar`, which would hide a context variable of the same
+            # name in the template.
+            "sidebar_teams": sidebar,
+            "sidebar_all_count": sum(entry["count"] for entry in sidebar),
+            "selected_team_id": filters.team_id,
+            "selected_folder_id": filters.folder_id,
+            "selected_unfiled": filters.unfiled,
         },
         user=user,
     )
@@ -507,8 +603,16 @@ async def export_csv(
     Encoded as utf-8-sig: Excel on Windows misreads plain UTF-8 and mangles
     non-ASCII characters; the BOM is what makes it open correctly.
     """
-    q, type_id, team_id, automated = _filters_from_query(request.query_params)
-    cases = search(db, q=q, type_id=type_id, team_id=team_id, automated=automated)
+    filters = _filters_from_query(db, request.query_params)
+    cases = search(
+        db,
+        q=filters.q,
+        type_id=filters.type_id,
+        team_id=filters.team_id,
+        folder_id=filters.folder_id,
+        unfiled=filters.unfiled,
+        automated=filters.automated,
+    )
     buffer = io.StringIO()
     writer = csv.writer(buffer)
     writer.writerow(

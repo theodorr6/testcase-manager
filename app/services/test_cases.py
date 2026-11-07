@@ -15,6 +15,8 @@ def search(
     q: str | None = None,
     type_id: int | None = None,
     team_id: int | None = None,
+    folder_id: int | None = None,
+    unfiled: bool = False,
     automated: bool | None = None,
 ) -> Sequence[TestCase]:
     """Test cases matching the given filters, newest first (spec.md §7).
@@ -50,6 +52,12 @@ def search(
         conditions.append(TestCase.type_id == type_id)
     if team_id is not None:
         conditions.append(TestCase.team_id == team_id)
+    if folder_id is not None:
+        conditions.append(TestCase.folder_id == folder_id)
+    if unfiled:
+        # A nullable id where None means "no filter" cannot also mean
+        # "filter for null", so the unfiled selection is its own flag (11b, section 5).
+        conditions.append(TestCase.folder_id.is_(None))
     if automated is not None:
         conditions.append(TestCase.is_automated.is_(automated))
     if conditions:
