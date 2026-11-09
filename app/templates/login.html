@@ -16,7 +16,9 @@
       {% endif %}
       {{ field("Username", "username", text_input("username", type="text", placeholder="qa-lead", required=True)) }}
       {{ field("Password", "password", text_input("password", type="password", required=True)) }}
-      {{ button("Sign in") }}
+      {#- The wrapper takes the form's flex stretch (align-items defaults to
+          stretch); the inline-flex button stays content-sized and centred. -#}
+      <div class="flex justify-center">{{ button("Sign in") }}</div>
     </form>
   </div>
 </div>

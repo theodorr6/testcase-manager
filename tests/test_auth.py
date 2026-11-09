@@ -52,6 +52,24 @@ def test_login_page_redirects_when_signed_in(authed_client: TestClient) -> None:
     assert response.headers["location"] == "/"
 
 
+def test_login_button_sits_in_a_centering_wrapper(client: TestClient) -> None:
+    # The form is `flex flex-col`, whose default align-items stretches a
+    # direct child; the wrapper div takes the stretch instead, so the
+    # inline-flex button stays content-sized and centred.
+    html = client.get("/login").text
+    assert re.search(r'<div class="flex justify-center">\s*<button type="submit"', html)
+
+
+def test_favicon_is_served_and_declared_in_the_login_head(client: TestClient) -> None:
+    # The declared icon stops the browser probing /favicon.ico (the source of
+    # the console 404); the login page is the one page an anonymous visitor sees.
+    response = client.get("/static/favicon.svg")
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("image/svg+xml")
+    html = client.get("/login").text
+    assert '<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">' in html
+
+
 # --- login success and failure ----------------------------------------------
 
 
