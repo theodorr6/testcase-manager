@@ -1,6 +1,7 @@
 # Task prompts and human-owned markdown (kept local, not versioned)
 prompts/
 *.md
+!README.md
 
 # Secrets and local data
 .env
