@@ -8,6 +8,7 @@ loses its shebang, its executable bit or its migrate-before-serve ordering.
 
 import os
 import re
+import tomllib
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -57,6 +58,22 @@ def test_dockerignore_excludes_env_and_databases() -> None:
     assert any(line.startswith("*.db") for line in lines), (
         "*.db (and its -wal/-shm/-journal companions) must never enter the build context"
     )
+
+
+def test_pyproject_declares_requires_python() -> None:
+    data = tomllib.loads(_read("pyproject.toml"))
+    assert data["project"]["requires-python"], "pyproject must declare requires-python"
+
+
+def test_uv_lock_is_committed() -> None:
+    # The lockfile pins the transitive tree; without it a rebuild re-resolves.
+    assert (REPO_ROOT / "uv.lock").is_file(), "uv.lock is missing — the point of iteration 12"
+
+
+def test_requirements_files_are_gone() -> None:
+    # A stale requirements file is a second source of truth for dependencies.
+    assert not (REPO_ROOT / "requirements.txt").exists()
+    assert not (REPO_ROOT / "requirements-dev.txt").exists()
 
 
 def test_backup_script_uses_sqlite_backup_not_cp() -> None:

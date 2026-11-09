@@ -5,13 +5,14 @@ label and search. See `spec.md` for the full specification.
 
 ## Setup
 
-Create a virtualenv and install dev requirements:
+```
+uv sync
+```
 
-```
-python -m venv .venv
-.venv\Scripts\activate        # Windows (on macOS/Linux: source .venv/bin/activate)
-pip install -r requirements-dev.txt
-```
+This creates `.venv` and installs everything, including the dev tools. The
+other commands in this README run via `uv run ...` (e.g. `uv run pytest`), or
+inside an activated `.venv` as before. To add a dependency: `uv add <package>`,
+which updates both `pyproject.toml` and the lockfile.
 
 Configure the environment:
 
@@ -27,7 +28,8 @@ python -c "import secrets; print(secrets.token_urlsafe(32))"
 
 ## Build the CSS
 
-Tailwind is a dev dependency (`pytailwindcss`), pinned in `requirements-dev.txt`.
+Tailwind is a dev dependency (`pytailwindcss`), pinned in the `dev`
+dependency group in `pyproject.toml`.
 CSS is compiled before the app is served, never at runtime.
 
 Fetch the pinned standalone binary into the venv, then build. Use the
