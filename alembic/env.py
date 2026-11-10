@@ -1,5 +1,7 @@
 """Alembic environment. The URL comes from Settings, not alembic.ini (spec.md §10)."""
 
+from logging.config import fileConfig
+
 from sqlalchemy import engine_from_config, pool
 
 import app.models  # noqa: F401  (registers every model with Base.metadata)
@@ -8,6 +10,10 @@ from app.core.config import get_settings
 from app.db.base import Base
 
 config = context.config
+# No-op guard: a programmatic Config may have no ini file, and fileConfig(None) raises.
+if config.config_file_name is not None:
+    # False: keep loggers this file does not name (pytest's, caplog's) running.
+    fileConfig(config.config_file_name, disable_existing_loggers=False)
 config.set_main_option("sqlalchemy.url", get_settings().DATABASE_URL)
 
 target_metadata = Base.metadata
