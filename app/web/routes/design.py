@@ -1,8 +1,8 @@
 """Design reference page: the component gallery at /_design.
 
 Every component macro rendered once, so the page doubles as a living preview
-of what pages in this app are composed from. Iteration 9 decides whether it
-gets gated behind ENV == "dev".
+of what pages in this app are composed from. It is gated behind the
+SHOW_DESIGN_GALLERY setting, which defaults to false.
 """
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -20,8 +20,9 @@ router = APIRouter()
 async def design_gallery(
     request: Request, user: User | None = Depends(get_current_user)
 ) -> HTMLResponse:
-    # Dev-only (9a §5). 404, not 403: a 403 would confirm the page exists.
-    if get_settings().ENV != "dev":
+    # Gated by SHOW_DESIGN_GALLERY (9a §5). 404, not 403: a 403 would confirm
+    # the page exists.
+    if not get_settings().SHOW_DESIGN_GALLERY:
         raise HTTPException(status_code=404)
     # `user` fills base.html's header user block; anonymous it renders nothing.
     return render(request, "_design.html", user=user)

@@ -21,7 +21,8 @@ from sqlalchemy.orm import Session
 # real database.
 _TEST_DB = Path(tempfile.mkdtemp(prefix="tcm-tests-")) / "tcm.db"
 
-os.environ["ENV"] = "dev"
+os.environ["SECURE_COOKIES"] = "false"
+os.environ["SHOW_DESIGN_GALLERY"] = "true"  # the /_design tests expect the gallery open
 os.environ["SECRET_KEY"] = "test-secret-key-not-for-production"
 os.environ["DATABASE_URL"] = f"sqlite:///{_TEST_DB}"
 os.environ["JIRA_BASE_URL"] = ""

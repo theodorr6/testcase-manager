@@ -97,6 +97,11 @@ cd /opt/tcm                      # wherever the repo lives on the VPS
 git pull
 cp .env.example .env             # first time only — then edit .env
 docker compose up -d --build
+```
+
+Note that the `.env.example` values are the localhost ones: in the server's
+`.env`, `SECURE_COOKIES` must be `true` (the app is behind a TLS proxy — see
+TLS and the cookie trap below).
 docker compose ps                # wait for "healthy"
 curl -s http://127.0.0.1:8000/healthz     # {"status": "ok"}
 ```
@@ -134,7 +139,8 @@ Sign in at the app's URL, then create the other four accounts under
 
 **Symptom: login appears to succeed, then you are redirected straight back
 to the login page, with no error anywhere.** If you are seeing that, this is
-why: with `ENV=prod`, the session cookie is set `secure`, and a `secure`
+why: with `SECURE_COOKIES=true`, the session cookie is set `secure`, and a
+`secure`
 cookie is **not sent over plain HTTP**. Behind an HTTP-only proxy the
 browser silently refuses to store or send the cookie, so every request after
 the login redirect arrives anonymous again. The fix is not in the app —

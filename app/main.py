@@ -70,7 +70,7 @@ def create_app() -> FastAPI:
     app.add_middleware(
         SessionMiddleware,
         secret_key=settings.SECRET_KEY,
-        https_only=(settings.ENV != "dev"),
+        https_only=settings.SECURE_COOKIES,
         same_site="lax",
         max_age=SESSION_MAX_AGE_SECONDS,
     )
@@ -105,7 +105,10 @@ def create_app() -> FastAPI:
     app.include_router(admin.router)
     app.include_router(folders.router)
     app.include_router(test_cases.router)
-    logging.getLogger(__name__).info("starting app (env=%s)", settings.ENV)
+    # Log the setting whose misconfiguration is otherwise silent.
+    logging.getLogger(__name__).info(
+        "starting app (secure_cookies=%s)", settings.SECURE_COOKIES
+    )
 
     @app.get("/healthz")
     async def healthz() -> dict[str, str]:

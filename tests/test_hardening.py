@@ -174,14 +174,21 @@ def test_healthz_stays_json(client: TestClient) -> None:
 # --- 9. the /_design gate ------------------------------------------------------------
 
 
-def test_design_page_renders_in_dev(client: TestClient) -> None:
+def test_design_page_renders_when_gallery_is_shown(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.conftest import set_settings
+
+    set_settings(monkeypatch, SHOW_DESIGN_GALLERY="true")
     assert client.get("/_design").status_code == 200
 
 
-def test_design_page_404s_in_prod(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_design_page_404s_when_gallery_is_hidden(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from tests.conftest import set_settings
 
-    set_settings(monkeypatch, ENV="prod")
+    set_settings(monkeypatch, SHOW_DESIGN_GALLERY="false")
     response = client.get("/_design")
     assert response.status_code == 404
     # 404, not 403: a 403 would confirm the page exists.
