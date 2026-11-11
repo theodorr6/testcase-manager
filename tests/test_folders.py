@@ -1,9 +1,11 @@
-"""Tests for folders: model, management, assignment (iteration 11a, spec.md §6, §7).
+"""Tests for folders: model, management, assignment (iterations 11a/16, spec.md §6, §7).
 
 Expected values come from the spec: folder names unique within a team
 case-insensitively (two teams may share a name), any signed-in user manages
 folders, a folder is optional on a case, and deleting a folder sets its
-cases' folder_id to null — the cases survive.
+cases' folder_id to null — the cases survive. Since 16, management is dialog
+fragments fetched from the sidebar, not a page: every operation is still a
+URL that accepts a form POST, so all of this is tested over HTTP.
 """
 
 import re
@@ -44,12 +46,13 @@ def _teams(db_session: Session) -> list[Team]:
 
 
 def _create_folder(authed_client: TestClient, db_session: Session, team: Team, name: str) -> None:
-    page = authed_client.get("/folders")
-    assert page.status_code == 200
-    authed_client.post(
+    dialog = authed_client.get(f"/folders/new?team_id={team.id}")
+    assert dialog.status_code == 200
+    response = authed_client.post(
         "/folders",
-        data={"team_id": str(team.id), "name": name, "csrf_token": _csrf(page.text)},
+        data={"team_id": str(team.id), "name": name, "csrf_token": _csrf(dialog.text)},
     )
+    assert response.headers.get("HX-Refresh") == "true"
 
 
 def _folders_of(db_session: Session, team: Team) -> list[Folder]:
@@ -78,9 +81,10 @@ def _post_case_form(authed_client: TestClient, db_session: Session, url: str, **
 
 def test_anonymous_is_redirected_to_login_on_every_folder_route(client: TestClient):
     routes = [
-        ("GET", "/folders"),
+        ("GET", "/folders/new"),
         ("POST", "/folders"),
         ("POST", "/folders/1"),
+        ("GET", "/folders/1/edit"),
         ("GET", "/folders/1/delete"),
         ("POST", "/folders/1/delete"),
         ("GET", "/folders/options"),
@@ -89,6 +93,13 @@ def test_anonymous_is_redirected_to_login_on_every_folder_route(client: TestClie
         response = client.request(method, url)
         assert response.status_code == 303, (method, url)
         assert response.headers["location"] == "/login", (method, url)
+
+
+def test_the_folders_page_is_gone(authed_client: TestClient) -> None:
+    # 16: the page went with the dialog; a bookmarked URL must 404, not render
+    # a bare unstyled fragment.
+    assert authed_client.get("/folders").status_code == 404
+    assert authed_client.get("/folders?team_id=1").status_code == 404
 
 
 def test_a_signed_in_non_admin_can_create_rename_and_delete(
@@ -100,21 +111,24 @@ def test_a_signed_in_non_admin_can_create_rename_and_delete(
     assert user.is_admin is False
     team = _teams(db_session)[0]
 
-    token = _csrf(authed_client.get("/folders").text)
+    token = _csrf(authed_client.get(f"/folders/new?team_id={team.id}").text)
     response = authed_client.post(
         "/folders", data={"team_id": str(team.id), "name": "Login flow", "csrf_token": token}
     )
     assert response.status_code == 303
+    assert response.headers.get("HX-Refresh") == "true"
     folder = _folders_of(db_session, team)[0]
 
     response = authed_client.post(
         f"/folders/{folder.id}", data={"name": "Sign in", "csrf_token": token}
     )
     assert response.status_code == 303
+    assert response.headers.get("HX-Refresh") == "true"
     assert db_session.get(Folder, folder.id).name == "Sign in"
 
     response = authed_client.post(f"/folders/{folder.id}/delete", data={"csrf_token": token})
     assert response.status_code == 303
+    assert response.headers.get("HX-Refresh") == "true"
     assert db_session.get(Folder, folder.id) is None
 
 
@@ -125,19 +139,23 @@ def test_create_rename_and_list_by_name(
     for name in ("zulu", "alpha", "Mango"):
         _create_folder(authed_client, db_session, team, name)
 
-    page = authed_client.get(f"/folders?team_id={team.id}")
-    assert page.status_code == 200
-    assert page.text.index("alpha") < page.text.index("Mango") < page.text.index("zulu")
+    # The options fragment lists a team's folders by name (11a's rule, kept
+    # by 16) — the page that used to show it is gone.
+    options = authed_client.get(f"/folders/options?team_id={team.id}")
+    assert options.status_code == 200
+    assert options.text.index("alpha") < options.text.index("Mango") < options.text.index("zulu")
 
     folder = db_session.scalars(
         select(Folder).where(Folder.team_id == team.id, Folder.name == "zulu")
     ).one()
-    authed_client.post(
-        f"/folders/{folder.id}",
-        data={"name": "Beta", "csrf_token": _csrf(page.text)},
+    token = _csrf(authed_client.get(f"/folders/{folder.id}/edit").text)
+    response = authed_client.post(
+        f"/folders/{folder.id}", data={"name": "Beta", "csrf_token": token}
     )
-    page = authed_client.get(f"/folders?team_id={team.id}")
-    assert "Beta" in page.text and "zulu" not in page.text
+    assert response.headers.get("HX-Refresh") == "true"
+    assert db_session.get(Folder, folder.id).name == "Beta"
+    options = authed_client.get(f"/folders/options?team_id={team.id}")
+    assert "Beta" in options.text and "zulu" not in options.text
 
 
 def test_duplicate_name_within_a_team_is_rejected(
@@ -146,12 +164,16 @@ def test_duplicate_name_within_a_team_is_rejected(
     team = teams[0]
     _create_folder(authed_client, db_session, team, "Login flow")
 
-    token = _csrf(authed_client.get("/folders").text)
+    token = _csrf(authed_client.get(f"/folders/new?team_id={team.id}").text)
     response = authed_client.post(
         "/folders", data={"team_id": str(team.id), "name": "login flow", "csrf_token": token}
     )
     assert response.status_code == 400
     assert "already exists" in response.text
+    # The 400 re-renders the dialog fragment, not a page: the dialog stays
+    # open with the error visible (16, section 2).
+    assert "<html" not in response.text.lower()
+    assert 'action="/folders"' in response.text
     assert len(_folders_of(db_session, team)) == 1
 
 
@@ -169,11 +191,12 @@ def test_blank_name_is_rejected_and_creates_nothing(
     authed_client: TestClient, db_session: Session, teams: list[Team]
 ):
     team = teams[0]
-    token = _csrf(authed_client.get("/folders").text)
+    token = _csrf(authed_client.get(f"/folders/new?team_id={team.id}").text)
     response = authed_client.post(
         "/folders", data={"team_id": str(team.id), "name": "   ", "csrf_token": token}
     )
     assert response.status_code == 400
+    assert "<html" not in response.text.lower()
     assert len(_folders_of(db_session, team)) == 0
 
 
@@ -187,16 +210,17 @@ def test_deleting_a_folder_unfiles_its_cases_rather_than_deleting_them(
         case.folder_id = folder.id
     db_session.commit()
 
-    token = _csrf(authed_client.get("/folders").text)
+    token = _csrf(authed_client.get(f"/folders/new?team_id={team.id}").text)
     response = authed_client.post(f"/folders/{folder.id}/delete", data={"csrf_token": token})
     assert response.status_code == 303
+    assert response.headers.get("HX-Refresh") == "true"
     assert db_session.get(Folder, folder.id) is None
     # The cases survive, now Unfiled: that is the feature (spec.md §6).
     for case in db_session.scalars(select(TestCase)).all():
         assert case.folder_id is None
 
 
-def test_confirmation_page_names_the_folder_and_its_case_count(
+def test_delete_dialog_names_the_folder_and_its_case_count(
     authed_client: TestClient, db_session: Session, test_cases: list[TestCase]
 ):
     team = _teams(db_session)[0]
@@ -210,7 +234,9 @@ def test_confirmation_page_names_the_folder_and_its_case_count(
     assert page.status_code == 200
     assert "Login flow" in page.text
     assert team.name in page.text
+    # The count is the entire reason the confirmation exists (16, section 5).
     assert "3 test cases will be moved to Unfiled" in page.text
+    assert "<html" not in page.text.lower()
 
     _create_folder(authed_client, db_session, team, "Checkout")
     empty_folder = db_session.scalars(
@@ -218,17 +244,54 @@ def test_confirmation_page_names_the_folder_and_its_case_count(
     ).one()
     page = authed_client.get(f"/folders/{empty_folder.id}/delete")
     assert "The folder is empty." in page.text
+    assert "<html" not in page.text.lower()
+
+
+def test_the_three_get_routes_return_forms_and_are_fragments(
+    authed_client: TestClient, db_session: Session, teams: list[Team]
+):
+    team = teams[0]
+    _create_folder(authed_client, db_session, team, "Login flow")
+    folder = _folders_of(db_session, team)[0]
+
+    new = authed_client.get(f"/folders/new?team_id={team.id}").text
+    assert 'action="/folders"' in new
+    assert f'name="team_id" value="{team.id}"' in new
+    assert 'name="name"' in new
+
+    edit = authed_client.get(f"/folders/{folder.id}/edit").text
+    assert f'action="/folders/{folder.id}"' in edit
+    # Pre-filled with the current name (16, section 5).
+    assert 'value="Login flow"' in edit
+
+    delete = authed_client.get(f"/folders/{folder.id}/delete").text
+    assert f'action="/folders/{folder.id}/delete"' in delete
+
+    # Fragments, not pages: no <html>, no nav (16, section 1).
+    for body in (new, edit, delete):
+        assert "<html" not in body.lower()
+        assert "<nav" not in body.lower()
+
+    # All three carry the CSRF token, the usual way (render()).
+    assert all(_csrf(body) for body in (new, edit, delete))
 
 
 def test_post_without_csrf_is_403_and_unknown_id_is_404(
     authed_client: TestClient, db_session: Session, teams: list[Team]
 ):
     team = teams[0]
+    _create_folder(authed_client, db_session, team, "Login flow")
+    folder = _folders_of(db_session, team)[0]
+
     response = authed_client.post("/folders", data={"team_id": str(team.id), "name": "No token"})
     assert response.status_code == 403
-    assert len(_folders_of(db_session, team)) == 0
+    assert len(_folders_of(db_session, team)) == 1  # nothing created
 
-    token = _csrf(authed_client.get("/folders").text)
+    # All three POSTs, not just create (16, acceptance 1).
+    assert authed_client.post(f"/folders/{folder.id}", data={"name": "No token"}).status_code == 403
+    assert authed_client.post(f"/folders/{folder.id}/delete").status_code == 403
+
+    token = _csrf(authed_client.get(f"/folders/new?team_id={team.id}").text)
     assert authed_client.get("/folders/999999/delete").status_code == 404
     assert (
         authed_client.post(

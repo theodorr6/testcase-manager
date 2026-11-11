@@ -44,9 +44,21 @@
   <div id="{{ menu_id }}" popover
        style="position-anchor: --{{ menu_id }};"
        class="absolute mt-1 min-w-36 rounded-lg border border-slate-200 bg-white p-1 shadow-sm [position-area:bottom_span-left] [position-try-fallbacks:flip-block]">
-    {% for item_label, item_href in menu_items %}
+    {% for item_label, item_href, item_kind in menu_items %}
+    {#- 16: the /folders page is gone, so these items are buttons that fetch
+        a dialog fragment into base.html's single <dialog>, not links — an
+        href with no page behind it would render a bare unstyled fragment,
+        and a fallback that produces something broken is worse than none.
+        Links stay links (Manage team's /admin/teams is still a page). -#}
+    {% if item_kind == "link" %}
     <a href="{{ item_href }}"
        class="block rounded-md px-3 py-1.5 text-sm {{ 'text-rose-600' if item_label == 'Delete' else 'text-slate-700' }} hover:bg-slate-100">{{ item_label }}</a>
+    {% else %}
+    {#- w-full and text-left: a <button> is content-sized, and the hover
+        highlight must reach the popover's full width like the links'. -#}
+    <button type="button" hx-get="{{ item_href }}" hx-target="#folder-dialog"
+            class="block w-full rounded-md px-3 py-1.5 text-left text-sm {{ 'text-rose-600' if item_label == 'Delete' else 'text-slate-700' }} hover:bg-slate-100">{{ item_label }}</button>
+    {% endif %}
     {% endfor %}
   </div>
   {% endif %}
@@ -63,10 +75,10 @@
     is admin-only. current_user is passed in from the sidebar macro: macros
     cannot see the template context, only what they are called with. -#}
 {% if current_user is not none and current_user.is_admin %}
-{% set menu_items = [("New folder", "/folders?team_id=" ~ team.id),
-                     ("Manage team", "/admin/teams")] %}
+{% set menu_items = [("New folder", "/folders/new?team_id=" ~ team.id, "dialog"),
+                     ("Manage team", "/admin/teams", "link")] %}
 {% else %}
-{% set menu_items = [("New folder", "/folders?team_id=" ~ team.id)] %}
+{% set menu_items = [("New folder", "/folders/new?team_id=" ~ team.id, "dialog")] %}
 {% endif %}
 {{ _item(
     "/test-cases?team_id=" ~ team.id,
@@ -91,9 +103,9 @@
     menu_id="folder-menu-" ~ folder.id,
     menu_aria="Folder actions: " ~ folder.name,
     menu_items=[
-        ("Rename", "/folders?team_id=" ~ team.id),
-        ("Delete", "/folders/" ~ folder.id ~ "/delete"),
-        ("New folder", "/folders?team_id=" ~ team.id),
+        ("Rename", "/folders/" ~ folder.id ~ "/edit", "dialog"),
+        ("Delete", "/folders/" ~ folder.id ~ "/delete", "dialog"),
+        ("New folder", "/folders/new?team_id=" ~ team.id, "dialog"),
     ],
 ) }}
 {%- endmacro %}

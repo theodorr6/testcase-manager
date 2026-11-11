@@ -10,17 +10,18 @@
     {#- HTMX 2.0.11, vendored at /static/js/htmx.min.js — internal networks
         may not reach a CDN (see README.md). -#}
     <script defer src="/static/js/htmx.min.js"></script>
+    {#- htmx drops non-2xx responses by default, so the routes' 400 (the
+        status is part of the API and the tests assert it) would do nothing
+        visible: a duplicate folder name would leave a dialog with no error.
+        Swap 400s in, so the dialog stays open with the field error (16,
+        section 2). This is the htmx-config the app needs, and nothing else. -#}
+    <meta name="htmx-config" content='{"responseHandling": {"400": "innerHTML"}}'>
   </head>
   <body class="bg-slate-50 font-sans text-sm text-slate-700">
     <header class="sticky top-0 z-10 border-b border-slate-200 bg-white">
       <div class="max-w-6xl mx-auto px-4 flex items-center justify-between py-2">
         <span class="font-semibold text-slate-900">Test Case Manager</span>
         <nav class="flex items-center gap-4">
-          {#- The route in for folders when no team is selected (15): /folders
-              without a team_id renders its team picker. -#}
-          {% if current_user %}
-          {{ nav_link("Folders", href="/folders") }}
-          {% endif %}
           {#- Shown only to admins; the hiding is a courtesy, not the control —
               require_admin on every /admin/* route is the authorization
               (iteration 8a, section 3). -#}
@@ -56,5 +57,12 @@
         <div>{% block content %}{% endblock %}</div>
       </div>
     </main>
+    {#- ONE dialog for all three folder fragments (16, section 2): the sidebar
+        rows repeat, and only one dialog can be open at a time. Native
+        <dialog>: the browser owns the backdrop, Escape, the top layer and
+        focus trapping. hx-on::after-swap is the app's only JavaScript —
+        showModal() has to be called from script, and the event fires on this
+        element because it is the swap target. -#}
+    <dialog id="folder-dialog" class="p-6" hx-on::after-swap="this.showModal()"></dialog>
   </body>
 </html>

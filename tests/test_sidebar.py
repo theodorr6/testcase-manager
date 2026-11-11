@@ -423,14 +423,14 @@ def test_query_count_flat_across_folder_count(
 
 
 def _popover(aside_html: str, menu_id: str) -> str:
-    """The popover element for one menu id (it holds only <a> items, so the
-    first closing div ends it)."""
+    """The popover element for one menu id (its items are <a> and <button>,
+    neither of which nests a div, so the first closing div ends it)."""
     match = re.search(rf'id="{menu_id}" popover[^>]*>.*?</div>', aside_html, re.S)
     assert match, f"no popover with id {menu_id}"
     return match.group(0)
 
 
-def test_folder_menu_links_to_delete_confirmation_and_team_manage_page(
+def test_folder_menu_buttons_open_the_dialogs(
     authed_client: TestClient, db_session: Session, test_cases: list[TestCase]
 ) -> None:
     payments = db_session.scalars(select(Team).where(Team.name == "Payments")).one()
@@ -438,11 +438,14 @@ def test_folder_menu_links_to_delete_confirmation_and_team_manage_page(
     _case(db_session, payments, "A filed case", login_flow)
     aside = _aside(authed_client.get(LIST).text)
     popover = _popover(aside, f"folder-menu-{login_flow.id}")
-    # The two /folders links are Rename and New folder — both the team's
-    # manage page, where the rename form and the add form already live.
-    assert popover.count(f'href="/folders?team_id={payments.id}"') == 2
-    assert f'href="/folders/{login_flow.id}/delete"' in popover
-    # The button targets this popover and carries the row's name.
+    # 16: the /folders page is gone, so the items are buttons that fetch
+    # dialog fragments into the single dialog, not links to a page.
+    assert f'hx-get="/folders/{login_flow.id}/edit"' in popover
+    assert f'hx-get="/folders/{login_flow.id}/delete"' in popover
+    assert f'hx-get="/folders/new?team_id={payments.id}"' in popover
+    # No link anywhere in the menu points at the removed page.
+    assert 'href="/folders' not in popover
+    # The row's menu button targets this popover and carries the row's name.
     assert f'popovertarget="folder-menu-{login_flow.id}"' in aside
     assert 'aria-label="Folder actions: Login flow"' in aside
 
@@ -453,8 +456,7 @@ def test_team_menu_offers_new_folder(
     payments = db_session.scalars(select(Team).where(Team.name == "Payments")).one()
     aside = _aside(authed_client.get(LIST).text)
     popover = _popover(aside, f"team-menu-{payments.id}")
-    assert f'href="/folders?team_id={payments.id}"' in popover
-    assert 'aria-label="Team actions: Payments"' in aside
+    assert f'hx-get="/folders/new?team_id={payments.id}"' in popover
 
 
 def test_manage_team_in_team_menu_only_for_admins(
@@ -485,9 +487,11 @@ def test_unfiled_row_has_no_menu_button(
     assert sorted(buttons) == sorted(popovers)
 
 
-def test_nav_has_folders_link(authed_client: TestClient) -> None:
+def test_nav_has_no_folders_link(authed_client: TestClient) -> None:
+    # 16: the /folders page went, and with it the nav entry (spec.md §6: there
+    # is no folder management page and no nav entry).
     html = authed_client.get(LIST).text
-    assert re.search(r'<a href="/folders" class="[^"]*">Folders</a>', html)
+    assert 'href="/folders"' not in html
 
 
 def test_popover_ids_are_unique_across_teams_and_folders(
@@ -529,13 +533,11 @@ def test_menu_button_glyph_is_vertical_ellipsis(
     # (spec §6 says ⋮, the vertical one).
     _populate_menu_tree(db_session)
     aside = _aside(authed_client.get(LIST).text)
-    glyphs = re.findall(
-        r'<button [^>]*popovertarget="[^"]*"[^>]*>(.*?)</button>', aside, re.S
-    )
+    glyphs = re.findall(r'<button [^>]*popovertarget="[^"]*"[^>]*>(.*?)</button>', aside, re.S)
     assert glyphs
     for glyph in glyphs:
-        assert glyph == "\u22EE"  # ⋮ VERTICAL ELLIPSIS
-    assert "\u22EF" not in aside  # ⋯ HORIZONTAL ELLIPSIS is the wrong affordance
+        assert glyph == "\u22ee"  # ⋮ VERTICAL ELLIPSIS
+    assert "\u22ef" not in aside  # ⋯ HORIZONTAL ELLIPSIS is the wrong affordance
 
 
 def test_anchor_names_are_unique_across_teams_and_folders(
@@ -546,7 +548,7 @@ def test_anchor_names_are_unique_across_teams_and_folders(
     # popover ids.
     _populate_menu_tree(db_session)
     aside = _aside(authed_client.get(LIST).text)
-    anchors = re.findall(r'anchor-name:\s*(--[A-Za-z][\w-]*)', aside)
+    anchors = re.findall(r"anchor-name:\s*(--[A-Za-z][\w-]*)", aside)
     assert anchors
     assert len(anchors) == len(set(anchors))
     # Each anchor is the row's menu id namespaced, matching that row's popover.

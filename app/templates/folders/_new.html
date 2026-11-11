@@ -1,0 +1,25 @@
+{%- from "components/buttons.html" import button -%}
+{%- from "components/forms.html" import field, text_input -%}
+{#- The create-folder dialog's contents (16, spec.md §7). A fragment, not a
+    page: the <dialog> in base.html is the swap target, and render() supplies
+    the CSRF token the usual way. The form's hx-target is the dialog itself:
+    a 400 re-render must replace the whole dialog, not nest a form in a form. -#}
+<h2 class="font-semibold text-slate-900">New folder{% if team %} in {{ team.name }}{% endif %}</h2>
+<form id="new-folder-form" method="post" action="/folders" class="mt-3"
+      hx-target="#folder-dialog" hx-swap="innerHTML">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <input type="hidden" name="team_id" value="{{ team.id if team else '' }}">
+  {{ field("Name", "name", text_input("name", value=name, required=True), error=errors.get("name")) }}
+  {% if errors.get("team_id") %}
+  <p class="mt-1 text-xs text-rose-600">{{ errors["team_id"] }}</p>
+  {% endif %}
+</form>
+<div class="mt-4 flex items-center justify-end gap-2">
+  {#- Cancel is its OWN form: nesting it in the create form would be invalid
+      HTML, and method="dialog" closes the native dialog with no JavaScript
+      (16, section 2 — Escape already works too). -#}
+  <form method="dialog">{{ button("Cancel", variant="secondary") }}</form>
+  {#- Out-of-form submit via the form attribute (valid HTML5): HTMX still
+      intercepts it, because the submit event fires on the form itself. -#}
+  {{ button("Create", attrs={"form": "new-folder-form"}) }}
+</div>
