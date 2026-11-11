@@ -552,3 +552,18 @@ def test_anchor_names_are_unique_across_teams_and_folders(
     # Each anchor is the row's menu id namespaced, matching that row's popover.
     menu_ids = re.findall(r'id="(team-menu-\d+|folder-menu-\d+)" popover', aside)
     assert sorted(f"--{m}" for m in menu_ids) == sorted(anchors)
+
+
+def test_every_sidebar_row_reserves_the_button_column(
+    authed_client: TestClient, db_session: Session, test_cases: list[TestCase]
+) -> None:
+    # pr-7 is unconditional: a menu-less row (All, Unfiled) with less right
+    # padding would leave the counts alternating between two x positions
+    # down the sidebar, so no row may render pr-3.
+    _populate_menu_tree(db_session)
+    aside = _aside(authed_client.get(LIST).text)
+    rows = re.findall(r'<a href="/test-cases[^"]*"[^>]*>', aside)
+    assert rows
+    for row in rows:
+        assert "pr-7" in row
+        assert not re.search(r"\bpr-3\b", row)

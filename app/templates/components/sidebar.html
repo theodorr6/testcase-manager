@@ -18,16 +18,19 @@
     blocks read as one (11b review). -#}
 <div class="relative group">
   <a href="{{ href }}"
-     class="flex items-center justify-between rounded-md py-1.5 {{ 'pl-7' if indent else 'pl-3' }} {{ 'pr-7' if menu_id else 'pr-3' }} text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 {{ 'bg-indigo-50 font-medium text-indigo-700' if active else ('text-slate-400' if muted else 'text-slate-700 hover:bg-slate-100') }}">
+     class="flex items-center justify-between rounded-md py-1.5 {{ 'pl-7' if indent else 'pl-3' }} pr-7 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 {{ 'bg-indigo-50 font-medium text-indigo-700' if active else ('text-slate-400' if muted else 'text-slate-700 hover:bg-slate-100') }}">
     <span>{{ label }}</span>
     <span class="text-xs {{ 'text-indigo-600' if active else 'text-slate-400' }}">{{ count }}</span>
   </a>
   {% if menu_id %}
   {#- Visible on hover and focus, always on the active row (touch has no
       hover). The aria-label names the row: ⋮ alone is nothing to a screen
-      reader. The row's own pr-7 reserves the button's space — 24px button
-      (size-6) plus right-0.5 = 26px of the 28px — so the count sits put
-      whether the button is shown or not. -#}
+      reader. pr-7 is unconditional on every row: a column reserved in
+      EVERY row is what aligns the counts — a menu-less row with less
+      padding would leave the numbers alternating between two x positions
+      down the sidebar, and whether a given row has a button is not the
+      reader's concern. 24px button (size-6) plus right-0.5 = 26px of the
+      28px, so the button never reflows the count. -#}
   {#- Deliberate inline-style exception (15b): anchor names are per-row custom
       identifiers (--team-menu-1 ...), and Tailwind cannot generate a utility
       per row. The inline styles are exactly the two custom properties, keyed
