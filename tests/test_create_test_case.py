@@ -6,6 +6,7 @@ as None when empty, the author recorded on create.
 """
 
 import re
+from html.parser import HTMLParser
 
 import pytest
 from fastapi.testclient import TestClient
@@ -264,6 +265,123 @@ def test_all_steps_blank_renders_error_and_creates_nothing(
     assert _created(db_session) == []
 
 
+# --- iteration 17: the step rows are a four-column grid ----------------------------
+
+STEP_GRID = "md:grid-cols-[1.25rem_minmax(0,1fr)_minmax(0,1fr)_5.5rem]"
+
+
+class _StepRowCells(HTMLParser):
+    """Counts the direct children of every [data-step-row] div."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.depth = 0
+        self.counts: list[int] = []
+        self.current = 0
+
+    def handle_starttag(self, tag: str, attrs: list) -> None:
+        if tag == "div" and "data-step-row" in dict(attrs):
+            assert self.depth == 0, "nested step rows are not a thing"
+            self.depth, self.current = 1, 0
+        elif self.depth == 1:
+            self.current += 1
+            if tag == "div":
+                self.depth += 1  # the empty button cell
+
+    def handle_endtag(self, tag: str) -> None:
+        if self.depth and tag == "div":
+            self.depth -= 1
+            if self.depth == 0:
+                self.counts.append(self.current)
+
+
+def _cell_counts(html: str) -> list[int]:
+    parser = _StepRowCells()
+    parser.feed(html)
+    return parser.counts
+
+
+
+def test_both_step_fields_are_textareas_with_aria_labels(authed_client: TestClient) -> None:
+    # step_action used to be an <input>: one line of action and a placeholder
+    # that sat lower than its textarea neighbour. Both are textareas now, and
+    # the aria-labels replace <label>s, whose ids are duplicated across rows.
+    html = authed_client.get(NEW).text
+    assert '<input type="text" name="step_action"' not in html
+    assert html.count('<textarea name="step_action"') == 3
+    assert html.count('<textarea name="step_expected_result"') == 3
+    assert html.count('aria-label="Step action"') == 3
+    assert html.count('aria-label="Step expected result"') == 3
+
+
+def test_new_form_rows_have_four_cells(authed_client: TestClient) -> None:
+    # Number, action, expected, button — even the rows that carry a Remove
+    # button, so a row with one and a row without keep the same template.
+    assert _cell_counts(authed_client.get(NEW).text) == [4, 4, 4]
+
+
+def test_single_row_form_renders_the_empty_button_cell(
+    authed_client: TestClient, db_session: Session, team: Team
+) -> None:
+    # With nothing to remove the fourth cell must still be there: an auto
+    # column would collapse and the two fields would stretch back into the
+    # button's space (iteration 17, the original bug).
+    _post_form(
+        authed_client,
+        db_session,
+        step_action=["Open the login page"],
+        step_expected_result=["The form is shown"],
+    )
+    (case,) = _created(db_session)
+    html = authed_client.get(f"/test-cases/{case.id}/edit").text
+    assert _cell_counts(html) == [4]
+    assert 'value="remove_step_"' not in html
+
+
+def test_column_header_shares_the_rows_grid_and_hides_below_md(
+    authed_client: TestClient,
+) -> None:
+    html = authed_client.get(NEW).text
+    # The header and the three rows are the only users of the template, and
+    # the header is the only one of them that is hidden below md (there the
+    # rows stack, and a two-column header would be a lie).
+    # <div[^>]*: the rows carry data-step-row before their class attribute.
+    grid_divs = re.findall(r'<div[^>]*class="([^"]*' + re.escape(STEP_GRID) + r'[^"]*)"', html)
+    assert len(grid_divs) == 4
+    (header_class,) = [classes for classes in grid_divs if "hidden" in classes]
+    header = re.search(r'<div class="' + re.escape(header_class) + r'">(.*?)</div>', html, re.S)
+    assert header
+    assert ">Action</span>" in header.group(1)
+    assert ">Expected result</span>" in header.group(1)
+    # Plain text, not <label>: the field ids repeat on every row, so a label
+    # would point at whichever row the browser picked first.
+    assert "<label" not in header.group(1)
+
+
+def test_step_action_newline_round_trips_create_edit_and_detail(
+    authed_client: TestClient, db_session: Session, team: Team
+) -> None:
+    # A textarea action may wrap; the newline must survive storage, the edit
+    # form and the detail page (whitespace-pre-line is what renders it).
+    _post_form(
+        authed_client,
+        db_session,
+        step_action=["Open Settings → Privacy\ntap Clear data"],
+        step_expected_result=["It closes"],
+    )
+    (case,) = _created(db_session)
+    (step,) = case.steps
+    assert step.action == "Open Settings → Privacy\ntap Clear data"
+
+    edit = authed_client.get(f"/test-cases/{case.id}/edit").text
+    assert ">Open Settings → Privacy\ntap Clear data</textarea>" in edit
+
+    detail = authed_client.get(f"/test-cases/{case.id}").text
+    assert len(re.findall(r'<td class="[^"]*whitespace-pre-line[^"]*">', detail)) >= 2
+    assert "Open Settings → Privacy" in detail
+    assert "tap Clear data" in detail
+
+
 # --- re-render on validation error -------------------------------------------------
 
 
@@ -281,7 +399,7 @@ def test_missing_name_preserves_other_submitted_values(
     assert "name" in response.text.lower()
     # The form must come back filled, not emptied: a silent wipe is the bug.
     assert "The login page is open in a browser" in response.text
-    assert 'value="Open the login page"' in response.text
+    assert ">Open the login page</textarea>" in response.text
     assert _created(db_session) == []
 
 
@@ -347,7 +465,8 @@ def test_add_step_rerenders_with_one_more_row_preserving_values(
     assert response.status_code == 200
     assert response.text.count('name="step_action"') == 4
     assert 'value="Half-typed case"' in response.text
-    assert 'value="Partly typed"' in response.text
+    # The step fields are textareas since iteration 17: the value is content, not an attribute.
+    assert ">Partly typed</textarea>" in response.text
     assert _created(db_session) == []
 
 
@@ -365,9 +484,9 @@ def test_remove_step_rerenders_without_that_row(
     assert response.status_code == 200
     html = response.text
     assert html.count('name="step_action"') == 2
-    assert 'value="First row"' in html
+    assert ">First row</textarea>" in html
     assert "To be removed" not in html
-    assert 'value="Third row"' in html
+    assert ">Third row</textarea>" in html
     assert _created(db_session) == []
 
 

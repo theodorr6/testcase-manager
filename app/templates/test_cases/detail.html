@@ -70,8 +70,11 @@
     {% for step in case.steps %}
     <tr>
       <td class="px-4 py-2">{{ step.position }}</td>
-      <td class="px-4 py-2">{{ step.action }}</td>
-      <td class="px-4 py-2">{{ step.expected_result or "—" }}</td>
+      {#- whitespace-pre-line (iteration 17): a step is now a textarea and can
+          carry newlines; without it they collapse into one line. Pre-existing
+          for expected_result, which has been a textarea since iteration 5b. -#}
+      <td class="px-4 py-2 whitespace-pre-line">{{ step.action }}</td>
+      <td class="px-4 py-2 whitespace-pre-line">{{ step.expected_result or "—" }}</td>
     </tr>
     {% endfor %}
     {% endcall %}

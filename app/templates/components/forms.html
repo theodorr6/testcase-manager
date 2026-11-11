@@ -7,8 +7,12 @@ block w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm tex
 <input type="{{ type }}" name="{{ name }}" id="{{ name }}" value="{{ value }}" placeholder="{{ placeholder }}" {% if required %}required {% endif %}class="{{ _control_classes() }}">
 {%- endmacro %}
 
-{% macro textarea(name, value="", rows=4, placeholder="") -%}
-<textarea name="{{ name }}" id="{{ name }}" rows="{{ rows }}" placeholder="{{ placeholder }}" class="{{ _control_classes() }}">{{ value }}</textarea>
+{#- attrs carries behavioural (non-styling) attributes such as aria-label,
+    the same pattern as the select macro; styling stays here. resize-y: the
+    browser's default grip also drags the width, which can push a field out
+    of its grid column (iteration 17). -#}
+{% macro textarea(name, value="", rows=4, placeholder="", attrs={}) -%}
+<textarea name="{{ name }}" id="{{ name }}" rows="{{ rows }}" placeholder="{{ placeholder }}"{% for key, val in attrs.items() %} {{ key }}="{{ val }}"{% endfor %} class="{{ _control_classes() }} resize-y">{{ value }}</textarea>
 {%- endmacro %}
 
 {#- attrs carries behavioural (non-styling) attributes such as hx-get, the

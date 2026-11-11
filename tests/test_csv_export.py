@@ -131,6 +131,21 @@ def test_name_with_comma_quote_and_newline_round_trips(
     assert row[1] == name
 
 
+def test_action_with_newline_round_trips_the_export(
+    authed_client: TestClient, test_cases: list[TestCase], db_session: Session
+) -> None:
+    # Iteration 17 regression: step_action is a textarea, so a step can carry
+    # a newline. csv.writer must quote it and csv.reader must hand it back.
+    case = test_cases[1]
+    action = "Open Settings → Privacy\ntap Clear data"
+    db_session.add(
+        TestStep(test_case_id=case.id, position=1, action=action, expected_result="It closes")
+    )
+    db_session.commit()
+    row = next(row for row in _rows(authed_client)[1:] if row[0] == f"TC-{case.id}")
+    assert f"1. {action} → It closes" in row[8]
+
+
 def test_no_matches_is_header_row_only(
     authed_client: TestClient, test_cases: list[TestCase]
 ) -> None:

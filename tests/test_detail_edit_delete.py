@@ -150,8 +150,8 @@ def test_edit_form_populated_with_current_selections(
     teams = {t.name: t for t in db_session.scalars(select(Team)).all()}
     assert f'value="{teams["Identity"].id}" selected' in html
     assert f'value="{teams["Payments"].id}" selected' not in html
-    # Steps come back too.
-    assert 'value="Enter a wrong password"' in html
+    # Steps come back too (textarea content since iteration 17, not an input value).
+    assert ">Enter a wrong password</textarea>" in html
     assert html.count('name="step_action"') == 3
 
 

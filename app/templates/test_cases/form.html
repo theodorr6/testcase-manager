@@ -44,6 +44,18 @@
     {#- data-steps is the HTMX swap target; steps-rows starts the CSS step
         counter (app/static/css/input.css), so row numbers stay correct after
         in-browser adds and removes. -#}
+    {#- Column headers (iteration 17): placeholders disappear once a field has
+        content, so on a case with eight steps nothing else says which column
+        is which. Same grid template as the rows, or it will not line up;
+        hidden below md, where the rows stack and a two-column header would be
+        a lie. Plain text, not <label> — the field ids are duplicated across
+        rows, so a label would point at whichever the browser picked first. -#}
+    <div class="hidden gap-2 md:grid md:grid-cols-[1.25rem_minmax(0,1fr)_minmax(0,1fr)_5.5rem]">
+      <span></span>
+      <span class="text-xs font-medium text-slate-500">Action</span>
+      <span class="text-xs font-medium text-slate-500">Expected result</span>
+      <span></span>
+    </div>
     <div data-steps class="steps-rows space-y-2">
       {% include "test_cases/_step_rows.html" %}
     </div>
