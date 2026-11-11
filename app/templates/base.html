@@ -65,8 +65,12 @@
         not a global <meta htmx-config>: responseHandling is an array of
         {code, swap} objects in htmx 2, and one mistake in a global default
         throws on every response and disables htmx across the app — the step
-        rows, the folder select, everything. -#}
-    <dialog id="folder-dialog" class="p-6"
+        rows, the folder select, everything.
+
+        m-auto is load-bearing: Tailwind preflight zeroes every element's
+        margin, and the UA stylesheet's margin: auto is what centres a modal
+        dialog — without it the dialog sits top-left. -#}
+    <dialog id="folder-dialog" class="m-auto rounded-lg p-6 shadow-sm"
             hx-on::after-swap="this.showModal()"
             hx-on::before-swap="if (event.detail.xhr.status === 400) { event.detail.shouldSwap = true; event.detail.isError = false; }"></dialog>
   </body>

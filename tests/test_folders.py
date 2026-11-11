@@ -276,6 +276,28 @@ def test_the_three_get_routes_return_forms_and_are_fragments(
     assert all(_csrf(body) for body in (new, edit, delete))
 
 
+def test_each_dialog_form_carries_hx_post_matching_its_action(
+    authed_client: TestClient, db_session: Session, teams: list[Team]
+):
+    # hx-post is what makes htmx intercept the submit at all: without a
+    # request attribute the hx-target/hx-swap are inert and the browser
+    # posts natively, so a duplicate name would navigate to the bare 400
+    # fragment as a page. Each form points htmx at the same URL as its
+    # action.
+    team = teams[0]
+    _create_folder(authed_client, db_session, team, "Login flow")
+    folder = _folders_of(db_session, team)[0]
+
+    new = authed_client.get(f"/folders/new?team_id={team.id}").text
+    assert 'hx-post="/folders"' in new
+
+    edit = authed_client.get(f"/folders/{folder.id}/edit").text
+    assert f'hx-post="/folders/{folder.id}"' in edit
+
+    delete = authed_client.get(f"/folders/{folder.id}/delete").text
+    assert f'hx-post="/folders/{folder.id}/delete"' in delete
+
+
 def test_post_without_csrf_is_403_and_unknown_id_is_404(
     authed_client: TestClient, db_session: Session, teams: list[Team]
 ):

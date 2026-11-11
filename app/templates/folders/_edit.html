@@ -5,7 +5,7 @@
     token, the form's hx-target is the dialog so a 400 replaces it whole. -#}
 <h2 class="font-semibold text-slate-900">Rename folder</h2>
 <form id="rename-folder-form" method="post" action="/folders/{{ folder.id }}" class="mt-3"
-      hx-target="#folder-dialog" hx-swap="innerHTML">
+      hx-post="/folders/{{ folder.id }}" hx-target="#folder-dialog" hx-swap="innerHTML">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
   {{ field("Name", "name", text_input("name", value=name, required=True), error=error) }}
 </form>

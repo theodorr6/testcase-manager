@@ -20,6 +20,7 @@
       forms. The response is HX-Refresh, so there is nothing to swap in. -#}
   {{ button("Delete folder", variant="destructive", attrs={"form": "delete-folder-form"}) }}
 </div>
-<form id="delete-folder-form" method="post" action="/folders/{{ folder.id }}/delete" class="hidden">
+<form id="delete-folder-form" method="post" action="/folders/{{ folder.id }}/delete" class="hidden"
+      hx-post="/folders/{{ folder.id }}/delete">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
 </form>
