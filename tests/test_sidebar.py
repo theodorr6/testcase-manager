@@ -487,6 +487,22 @@ def test_unfiled_row_has_no_menu_button(
     assert sorted(buttons) == sorted(popovers)
 
 
+def test_the_dialog_opts_in_to_swapping_400s_on_itself(authed_client: TestClient) -> None:
+    # The routes return 400 for a validation error (the status is part of the
+    # API and the tests assert it), and htmx does not swap non-2xx by default
+    # — the dialog opts in for THIS element so a duplicate name leaves it open
+    # with the field error. It is deliberately not a global <meta
+    # htmx-config>: responseHandling is an array of {code, swap} objects in
+    # htmx 2, and one bad default disables htmx across the app (step rows,
+    # the folder select, everything).
+    html = authed_client.get(LIST).text
+    dialog = re.search(r"<dialog[^>]*>", html)
+    assert dialog, "no dialog on the page"
+    assert 'hx-on::before-swap="if (event.detail.xhr.status === 400)' in dialog.group(0)
+    assert "event.detail.shouldSwap = true" in dialog.group(0)
+    assert 'name="htmx-config"' not in html
+
+
 def test_nav_has_no_folders_link(authed_client: TestClient) -> None:
     # 16: the /folders page went, and with it the nav entry (spec.md §6: there
     # is no folder management page and no nav entry).

@@ -10,12 +10,6 @@
     {#- HTMX 2.0.11, vendored at /static/js/htmx.min.js — internal networks
         may not reach a CDN (see README.md). -#}
     <script defer src="/static/js/htmx.min.js"></script>
-    {#- htmx drops non-2xx responses by default, so the routes' 400 (the
-        status is part of the API and the tests assert it) would do nothing
-        visible: a duplicate folder name would leave a dialog with no error.
-        Swap 400s in, so the dialog stays open with the field error (16,
-        section 2). This is the htmx-config the app needs, and nothing else. -#}
-    <meta name="htmx-config" content='{"responseHandling": {"400": "innerHTML"}}'>
   </head>
   <body class="bg-slate-50 font-sans text-sm text-slate-700">
     <header class="sticky top-0 z-10 border-b border-slate-200 bg-white">
@@ -60,9 +54,20 @@
     {#- ONE dialog for all three folder fragments (16, section 2): the sidebar
         rows repeat, and only one dialog can be open at a time. Native
         <dialog>: the browser owns the backdrop, Escape, the top layer and
-        focus trapping. hx-on::after-swap is the app's only JavaScript —
-        showModal() has to be called from script, and the event fires on this
-        element because it is the swap target. -#}
-    <dialog id="folder-dialog" class="p-6" hx-on::after-swap="this.showModal()"></dialog>
+        focus trapping. The two hx-on attributes are the app's only JavaScript:
+        showModal() has to be called from script, and both events fire on this
+        element because it is the swap target.
+
+        The routes return 400 for a validation error because the status is part
+        of the API and the tests assert it, and htmx does not swap non-2xx by
+        default — this opts in for THIS element only, so a duplicate folder
+        name leaves the dialog open with the field error. It is deliberately
+        not a global <meta htmx-config>: responseHandling is an array of
+        {code, swap} objects in htmx 2, and one mistake in a global default
+        throws on every response and disables htmx across the app — the step
+        rows, the folder select, everything. -#}
+    <dialog id="folder-dialog" class="p-6"
+            hx-on::after-swap="this.showModal()"
+            hx-on::before-swap="if (event.detail.xhr.status === 400) { event.detail.shouldSwap = true; event.detail.isError = false; }"></dialog>
   </body>
 </html>
