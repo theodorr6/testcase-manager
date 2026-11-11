@@ -314,6 +314,46 @@ def test_both_step_fields_are_textareas_with_aria_labels(authed_client: TestClie
     assert html.count('aria-label="Step expected result"') == 3
 
 
+class _StepRowButtonParent(HTMLParser):
+    """Records each Remove button's parent element (tag, attrs)."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.stack: list[tuple[str, dict]] = []
+        self.parents: list[tuple[str, dict]] = []
+
+    def handle_starttag(self, tag: str, attrs: list) -> None:
+        a = dict(attrs)
+        if (
+            tag == "button"
+            and (a.get("value") or "").startswith("remove_step_")
+            and self.stack  # the button always sits inside the row div
+        ):
+            self.parents.append(self.stack[-1])
+        self.stack.append((tag, a))
+
+    def handle_endtag(self, tag: str) -> None:
+        # Pop down to the matching open tag; tolerates parser drift.
+        while self.stack and self.stack[-1][0] != tag:
+            self.stack.pop()
+        if self.stack:
+            self.stack.pop()
+
+
+def test_remove_button_is_wrapped_in_a_plain_div_cell(authed_client: TestClient) -> None:
+    # A button that is a direct child of the row grid is sized to the cell:
+    # align-items and justify-items are stretch by default, so it fills the
+    # 5.5rem column and the row's height. The plain <div> is the grid cell;
+    # the button inside it is content-sized, like Add step (iteration 17 fix).
+    html = authed_client.get(NEW).text
+    parser = _StepRowButtonParent()
+    parser.feed(html)
+    assert [tag for tag, _ in parser.parents] == ["div"] * 3
+    for _, attrs in parser.parents:
+        assert "data-step-row" not in attrs  # not the grid itself
+        assert "class" not in attrs  # a plain div, no classes needed
+
+
 def test_new_form_rows_have_four_cells(authed_client: TestClient) -> None:
     # Number, action, expected, button — even the rows that carry a Remove
     # button, so a row with one and a row without keep the same template.

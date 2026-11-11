@@ -25,13 +25,20 @@
   {% if show_remove %}
   {#- formnovalidate: Remove saves nothing, so it must not trip the browser's
       validation of the required Name field (iteration 7, carry-over a). -#}
-  {{ button(
-    "Remove", variant="secondary", name="action", value="remove_step_" ~ position,
-    attrs={
-      "hx-on:click": "event.preventDefault(); this.closest('[data-step-row]').remove()",
-      "formnovalidate": "formnovalidate",
-    }
-  ) }}
+  {#- The plain <div> is the grid cell and the button is its content:
+      a direct-child button would be sized to the cell itself —
+      align-items and justify-items are stretch by default, so it would
+      fill the 5.5rem column and the row's height. Same trick as the
+      empty cell below, keeping it content-sized like Add step. -#}
+  <div>
+    {{ button(
+      "Remove", variant="secondary", name="action", value="remove_step_" ~ position,
+      attrs={
+        "hx-on:click": "event.preventDefault(); this.closest('[data-step-row]').remove()",
+        "formnovalidate": "formnovalidate",
+      }
+    ) }}
+  </div>
   {% else %}
   {#- The empty fourth cell: an auto column would collapse. Hidden below md,
       where the row is one column and the cell has nowhere to sit. -#}
