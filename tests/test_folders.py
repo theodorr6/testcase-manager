@@ -427,7 +427,13 @@ def test_editing_a_case_to_a_different_team_clears_its_folder(
     response = authed_client.post(
         f"/test-cases/{case.id}",
         data={
-            "csrf_token": _csrf(authed_client.get(f"/test-cases/{case.id}/edit").text),
+            # The edit form is the dialog's content since iteration 19:
+            # the fragment answers only to HX-Request.
+            "csrf_token": _csrf(
+                authed_client.get(
+                    f"/test-cases/{case.id}/edit", headers={"HX-Request": "true"}
+                ).text
+            ),
             "name": case.name,
             "prerequisites": case.prerequisites or "",
             "description": case.description or "",
@@ -439,7 +445,9 @@ def test_editing_a_case_to_a_different_team_clears_its_folder(
             "step_expected_result": ["It works"],
         },
     )
-    assert response.status_code == 303
+    # HX-Refresh since iteration 19: the update succeeded; no body.
+    assert response.status_code == 200
+    assert response.headers["HX-Refresh"] == "true"
     updated = db_session.get(TestCase, case.id)
     assert updated.team_id == team_b.id
     assert updated.folder_id is None

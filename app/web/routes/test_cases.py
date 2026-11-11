@@ -172,11 +172,15 @@ def _with_selected(
 # The display term is vocabulary (GLOSSARY.md): a case with no folder.
 UNFILED_LABEL = "\u2014 Unfiled \u2014"
 
-# The HTMX wiring the create form carries when it is the dialog's content
-# (iteration 18): the form posts itself, the response swaps into the dialog
-# (whose 400 opt-in in base.html lets the error re-render land), and the
-# success HX-Redirect leaves the dialog behind.
-CASE_DIALOG_FORM_ATTRS = 'hx-post="/test-cases" hx-target="#case-dialog" hx-swap="innerHTML"'
+def _case_dialog_attrs(post_url: str) -> str:
+    """The HTMX wiring the form partial carries as the dialog's content.
+
+    One builder for both triggers (iteration 19): create posts /test-cases,
+    edit posts /test-cases/{id}. The form posts itself, the response swaps
+    into #case-dialog (whose 400 opt-in in base.html lets the error
+    re-render land), and the success header leaves it behind.
+    """
+    return f'hx-post="{post_url}" hx-target="#case-dialog" hx-swap="innerHTML"'
 
 
 def _folder_options(
@@ -279,16 +283,14 @@ def _form_context(
     folders: list[tuple[int | str, str]],
     form_action: str,
     heading: str,
-    cancel_href: str,
-    in_dialog: bool = False,
-    form_attrs: str = "",
+    form_attrs: str,
 ) -> dict[str, object]:
     """Everything the form partial needs, for create and every re-render path.
 
-    form_action / heading / cancel_href are what one template serves for both
-    New and Edit without forking (iteration 6, section 3). in_dialog and
-    form_attrs are the dialog wrapper's share (iteration 18): the create path
-    sets them, the edit page passes neither and stays single-column.
+    form_action / heading are what one template serves for both New and Edit
+    without forking (iteration 6, section 3). form_attrs is the dialog's
+    HTMX wiring, and differs per trigger: the post URL is /test-cases for
+    create and /test-cases/{id} for edit (iteration 19).
     """
     return {
         **base_values,
@@ -299,8 +301,6 @@ def _form_context(
         "folders": folders,
         "form_action": form_action,
         "heading": heading,
-        "cancel_href": cancel_href,
-        "in_dialog": in_dialog,
         "form_attrs": form_attrs,
     }
 
@@ -371,20 +371,17 @@ def _process_submission(
     *,
     form_action: str,
     heading: str,
-    cancel_href: str,
     current_case: TestCase | None = None,
-    in_dialog: bool = False,
-    form_attrs: str = "",
+    form_attrs: str,
 ) -> Response | TestCaseForm:
     """Everything POST /test-cases and POST /test-cases/{id} share, up to the
     write: a re-rendered form when the submission was a row action or failed
     validation, otherwise the validated form ready to create or update.
 
-    The re-render's shape follows the caller's: the create path answers with
-    the bare partial so the dialog swaps it in place, and the edit path keeps
-    answering with the full page (iteration 18, section 1).
+    Both paths answer with the bare partial, so #case-dialog swaps it in
+    place (iteration 19: create and edit are the same dialog).
     """
-    template = "test_cases/_form.html" if in_dialog else "test_cases/form.html"
+    template = "test_cases/_form.html"
     # Re-renders need the same options as the initial edit GET, so a failed
     # save on an edit keeps the case's inactive team/type selectable too.
     types, teams = _form_options(db, current_case)
@@ -406,8 +403,6 @@ def _process_submission(
                 folders=folders,
                 form_action=form_action,
                 heading=heading,
-                cancel_href=cancel_href,
-                in_dialog=in_dialog,
                 form_attrs=form_attrs,
             ),
             user=user,
@@ -428,8 +423,6 @@ def _process_submission(
                 folders=folders,
                 form_action=form_action,
                 heading=heading,
-                cancel_href=cancel_href,
-                in_dialog=in_dialog,
                 form_attrs=form_attrs,
             ),
             user=user,
@@ -611,9 +604,7 @@ async def new_test_case(
         folders=_folder_options(db, prefilled_team),
         form_action="/test-cases",
         heading="New test case",
-        cancel_href="/test-cases",
-        in_dialog=True,
-        form_attrs=CASE_DIALOG_FORM_ATTRS,
+        form_attrs=_case_dialog_attrs("/test-cases"),
     )
     return render(request, "test_cases/_form.html", context, user=user)
 
@@ -632,9 +623,7 @@ async def create_test_case(
         user=user,
         form_action="/test-cases",
         heading="New test case",
-        cancel_href="/test-cases",
-        in_dialog=True,
-        form_attrs=CASE_DIALOG_FORM_ATTRS,
+        form_attrs=_case_dialog_attrs("/test-cases"),
     )
     if isinstance(result, Response):
         return result
@@ -781,8 +770,16 @@ async def edit_test_case(
     case_id: int,
     db: Session = Depends(get_db),
     user: User = Depends(require_login),
-) -> HTMLResponse:
+) -> Response:
+    """The edit form — a fragment for HTMX, a redirect for a plain visit.
+
+    Same shape as GET /test-cases/new (iteration 18), and the redirect for
+    the same reason: the edit URL has been linkable since iteration 6.
+    _require_case runs first, so an unknown id is a 404 either way.
+    """
     case = _require_case(db, case_id)
+    if request.headers.get("HX-Request") != "true":
+        return RedirectResponse(url=f"/test-cases/{case_id}", status_code=303)
     types, teams = _form_options(db, case)
     context = _form_context(
         base_values=dict(
@@ -803,9 +800,9 @@ async def edit_test_case(
         folders=_folder_options(db, case.team_id, case),
         form_action=f"/test-cases/{case_id}",
         heading=f"Edit TC-{case_id}",
-        cancel_href=f"/test-cases/{case_id}",
+        form_attrs=_case_dialog_attrs(f"/test-cases/{case_id}"),
     )
-    return render(request, "test_cases/form.html", context, user=user)
+    return render(request, "test_cases/_form.html", context, user=user)
 
 
 @router.post("/test-cases/{case_id}", response_class=HTMLResponse)
@@ -824,8 +821,8 @@ async def update_test_case(
         user=user,
         form_action=f"/test-cases/{case_id}",
         heading=f"Edit TC-{case_id}",
-        cancel_href=f"/test-cases/{case_id}",
         current_case=case,
+        form_attrs=_case_dialog_attrs(f"/test-cases/{case_id}"),
     )
     if isinstance(result, Response):
         return result
@@ -843,7 +840,11 @@ async def update_test_case(
         steps=result.steps,
         editor=user,
     )
-    return RedirectResponse(url=f"/test-cases/{case_id}", status_code=303)
+    # HX-Refresh, not the HX-Redirect that create uses: you are already on
+    # the case's detail page and want it to show the new values, not be sent
+    # somewhere (the create comment is the other half of this pair). The
+    # refresh is the whole answer, so the body is empty.
+    return Response(content="", headers={"HX-Refresh": "true"})
 
 
 @router.get("/test-cases/{case_id}/delete", response_class=HTMLResponse)

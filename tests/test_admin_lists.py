@@ -66,7 +66,11 @@ def _update_case(authed_client: TestClient, case: TestCase, **overrides) -> http
     if case.is_automated:
         data["is_automated"] = "on"
     data.update(overrides)
-    data["csrf_token"] = _csrf(authed_client.get(f"/test-cases/{case.id}/edit").text)
+    # The edit form is the dialog's content since iteration 19: the
+    # fragment answers only to HX-Request.
+    data["csrf_token"] = _csrf(
+        authed_client.get(f"/test-cases/{case.id}/edit", headers={"HX-Request": "true"}).text
+    )
     return authed_client.post(f"/test-cases/{case.id}", data=data)
 
 
@@ -331,7 +335,7 @@ def test_edit_form_of_case_with_inactive_team_carries_it_marked(
     )
     case = test_cases[1]
     assert case.team_id == identity.id
-    html = authed_client.get(f"/test-cases/{case.id}/edit").text
+    html = authed_client.get(f"/test-cases/{case.id}/edit", headers={"HX-Request": "true"}).text
     # The case's own team is still offered, marked, and selected — so a save
     # that does not touch the field posts it, not whatever option is first.
     assert f'<option value="{identity.id}" selected>Identity (inactive)</option>' in html
@@ -350,7 +354,10 @@ def test_editing_a_case_with_inactive_team_without_touching_it_keeps_the_team(
     )
     case = test_cases[1]
     response = _update_case(authed_client, case)
-    assert response.status_code == 303, f"the save must not 400: {response.status_code}"
+    # HX-Refresh since iteration 19: the update succeeded, the dialog's
+    # detail page reloads; no body.
+    assert response.status_code == 200, f"the save must not 400: {response.status_code}"
+    assert response.headers["HX-Refresh"] == "true"
     db_session.expire_all()
     assert case.team_id == identity.id
 
@@ -504,7 +511,10 @@ def test_editing_a_case_with_inactive_type_without_touching_it_keeps_the_type(
     )
     case = test_cases[1]
     response = _update_case(authed_client, case)
-    assert response.status_code == 303, f"the save must not 400: {response.status_code}"
+    # HX-Refresh since iteration 19: the update succeeded, the dialog's
+    # detail page reloads; no body.
+    assert response.status_code == 200, f"the save must not 400: {response.status_code}"
+    assert response.headers["HX-Refresh"] == "true"
     db_session.expire_all()
     assert case.type_id == smoke.id
 

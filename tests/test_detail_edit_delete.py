@@ -20,6 +20,10 @@ from app.models.user import User
 
 CSRF_RE = re.compile(r'name="csrf_token" value="([^"]+)"')
 
+# The edit form is the dialog's content (iteration 19): plain GETs redirect,
+# the fragment answers only to HX-Request.
+HX = {"HX-Request": "true"}
+
 
 def _csrf(html: str) -> str:
     match = CSRF_RE.search(html)
@@ -69,10 +73,13 @@ def _update(authed_client: TestClient, case: TestCase, **overrides) -> None:
     """POST a valid update; callers assert against the database."""
     url = f"/test-cases/{case.id}"
     data = _update_form(case, **overrides)
-    data["csrf_token"] = _csrf(authed_client.get(f"{url}/edit").text)
+    data["csrf_token"] = _csrf(authed_client.get(f"{url}/edit", headers=HX).text)
     response = authed_client.post(url, data=data)
-    assert response.status_code == 303, f"update failed: {response.status_code}"
-    assert response.headers["location"] == url
+    # HX-Refresh, not the 303 the page had (iteration 19): the detail page
+    # is already on screen and reloads to show the new values; no body.
+    assert response.status_code == 200, f"update failed: {response.status_code}"
+    assert response.headers["HX-Refresh"] == "true"
+    assert response.text == ""
 
 
 # --- access -----------------------------------------------------------------
@@ -97,6 +104,19 @@ def test_unknown_id_returns_404(authed_client: TestClient) -> None:
 # --- detail view --------------------------------------------------------------
 
 
+def test_detail_edit_button_opens_the_case_dialog(
+    authed_client: TestClient, stepped_case: TestCase
+) -> None:
+    # The trigger: a button with hx-get, the list page's New pattern — the
+    # link that navigated to the edit page is gone (iteration 19, section 5).
+    html = authed_client.get(f"/test-cases/{stepped_case.id}").text
+    match = re.search(
+        rf'<button[^>]*hx-get="/test-cases/{stepped_case.id}/edit"[^>]*>\s*Edit\s*</button>', html
+    )
+    assert match, "the Edit button is gone or lost its hx-get"
+    assert 'hx-target="#case-dialog"' in match.group(0)
+
+
 def test_detail_shows_fields_labels_steps_and_author(
     authed_client: TestClient, db_session: Session, stepped_case: TestCase
 ) -> None:
@@ -117,6 +137,17 @@ def test_detail_shows_fields_labels_steps_and_author(
     assert author.username in html
 
 
+def test_detail_still_serves_vendored_htmx(
+    authed_client: TestClient, stepped_case: TestCase
+) -> None:
+    # The fragment has no <head>: the htmx script is the page's business, and
+    # the page is the detail page now that edit is the dialog's content
+    # (iteration 19).
+    html = authed_client.get(f"/test-cases/{stepped_case.id}").text
+    assert 'src="/static/js/htmx.min.js"' in html
+    assert "cdn" not in html.lower()
+
+
 def test_detail_empty_prerequisites_and_description_are_not_bare_blank(
     authed_client: TestClient, db_session: Session, test_cases: list[TestCase]
 ) -> None:
@@ -132,10 +163,26 @@ def test_detail_empty_prerequisites_and_description_are_not_bare_blank(
 # --- edit form ------------------------------------------------------------------
 
 
+def test_edit_without_hx_request_redirects_to_the_detail(
+    authed_client: TestClient, stepped_case: TestCase
+) -> None:
+    # The edit URL has been linkable since iteration 6 (DECISIONS.md
+    # 2026-11-11, the create case): a plain visit lands on the case, not a 404.
+    response = authed_client.get(f"/test-cases/{stepped_case.id}/edit")
+    assert response.status_code == 303
+    assert response.headers["location"] == f"/test-cases/{stepped_case.id}"
+
+
 def test_edit_form_populated_with_current_selections(
     authed_client: TestClient, db_session: Session, stepped_case: TestCase
 ) -> None:
-    html = authed_client.get(f"/test-cases/{stepped_case.id}/edit").text
+    html = authed_client.get(f"/test-cases/{stepped_case.id}/edit", headers=HX).text
+    # The dialog's content: a fragment, not a page — and the form posts
+    # itself into #case-dialog, the edit URL this time (iteration 19).
+    assert "<html" not in html
+    assert "<nav" not in html
+    assert f' hx-post="/test-cases/{stepped_case.id}"' in html
+    assert 'hx-target="#case-dialog"' in html
     assert f'action="/test-cases/{stepped_case.id}"' in html
     assert f'value="{stepped_case.name}"' in html
     assert 'value="QA-2002"' in html
@@ -159,7 +206,7 @@ def test_edit_form_of_case_with_no_steps_renders_rows(
     authed_client: TestClient, test_cases: list[TestCase]
 ) -> None:
     # No steps stored: the form still offers the same three blank rows as new.
-    html = authed_client.get(f"/test-cases/{test_cases[0].id}/edit").text
+    html = authed_client.get(f"/test-cases/{test_cases[0].id}/edit", headers=HX).text
     assert html.count('name="step_action"') == 3
 
 
@@ -178,10 +225,19 @@ def test_valid_update_changes_fields(
             team_id=str(teams["Payments"].id),
             jira_key="QA-2003",
         )
-        | {"csrf_token": _csrf(authed_client.get(f"/test-cases/{stepped_case.id}/edit").text)},
+        | {
+            "csrf_token": _csrf(
+                authed_client.get(
+                    f"/test-cases/{stepped_case.id}/edit", headers=HX
+                ).text
+            )
+        },
     )
-    assert response.status_code == 303
-    assert response.headers["location"] == f"/test-cases/{stepped_case.id}"
+    # HX-Refresh, not the HX-Redirect create uses: you are already on the
+    # detail page and want it to show the new values, not be sent somewhere.
+    assert response.status_code == 200
+    assert response.headers["HX-Refresh"] == "true"
+    assert response.text == ""
 
     db_session.expire_all()
     assert stepped_case.name == "Renamed at the keyboard"
@@ -266,9 +322,17 @@ def test_invalid_update_renders_error_and_changes_nothing(
             name="   ",
             description="A typed description that must come back",
         )
-        | {"csrf_token": _csrf(authed_client.get(f"/test-cases/{stepped_case.id}/edit").text)},
+        | {
+            "csrf_token": _csrf(
+                authed_client.get(
+                    f"/test-cases/{stepped_case.id}/edit", headers=HX
+                ).text
+            )
+        },
     )
     assert response.status_code == 400
+    # The 400 is the fragment the dialog swaps in place, not a page.
+    assert "<html" not in response.text
     assert "name" in response.text.lower()
     # Typed values come back in the form, and nothing changed in the database.
     assert "A typed description that must come back" in response.text
@@ -295,9 +359,17 @@ def test_add_step_on_edit_form_adds_a_row_without_saving(
     response = authed_client.post(
         f"/test-cases/{stepped_case.id}",
         data=_update_form(stepped_case, action="add_step")
-        | {"csrf_token": _csrf(authed_client.get(f"/test-cases/{stepped_case.id}/edit").text)},
+        | {
+            "csrf_token": _csrf(
+                authed_client.get(
+                    f"/test-cases/{stepped_case.id}/edit", headers=HX
+                ).text
+            )
+        },
     )
     assert response.status_code == 200
+    # The re-render is the fragment the dialog swaps in, not a page.
+    assert "<html" not in response.text
     # Three rows plus the new blank one.
     assert response.text.count('name="step_action"') == 4
     db_session.expire_all()

@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% from "components/badges.html" import badge %}
-{% from "components/buttons.html" import link, link_button, nav_link %}
+{% from "components/buttons.html" import button, link, link_button, nav_link %}
 {% from "components/tables.html" import empty_state, table %}
 
 {% block title %}TC-{{ case.id }} — {{ case.name }} — Test Case Manager{% endblock %}
@@ -13,7 +13,10 @@
 <div class="flex items-center justify-between">
   <h1 class="text-lg font-semibold text-slate-900">TC-{{ case.id }} — {{ case.name }}</h1>
   <div class="flex items-center gap-2">
-    {{ link_button("Edit", href="/test-cases/" ~ case.id ~ "/edit", variant="primary") }}
+    {#- A button with hx-get, the list page's New pattern (iteration 18/19):
+        the link that navigated to the edit page is gone, and the form opens
+        in #case-dialog. -#}
+    {{ button("Edit", variant="primary", type="button", attrs={"hx-get": "/test-cases/" ~ case.id ~ "/edit", "hx-target": "#case-dialog", "hx-swap": "innerHTML"}) }}
     {{ link_button("Delete", href="/test-cases/" ~ case.id ~ "/delete", variant="destructive") }}
   </div>
 </div>

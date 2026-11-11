@@ -482,7 +482,7 @@ def test_single_row_form_renders_the_empty_button_cell(
         step_expected_result=["The form is shown"],
     )
     (case,) = _created(db_session)
-    html = authed_client.get(f"/test-cases/{case.id}/edit").text
+    html = authed_client.get(f"/test-cases/{case.id}/edit", headers=HX).text
     assert _cell_counts(html) == [4]
     assert 'value="remove_step_"' not in html
 
@@ -522,7 +522,7 @@ def test_step_action_newline_round_trips_create_edit_and_detail(
     (step,) = case.steps
     assert step.action == "Open Settings → Privacy\ntap Clear data"
 
-    edit = authed_client.get(f"/test-cases/{case.id}/edit").text
+    edit = authed_client.get(f"/test-cases/{case.id}/edit", headers=HX).text
     assert ">Open Settings → Privacy\ntap Clear data</textarea>" in edit
 
     detail = authed_client.get(f"/test-cases/{case.id}").text
@@ -724,14 +724,14 @@ def test_form_partial_wires_add_step(authed_client: TestClient) -> None:
     assert 'hx-swap="beforeend"' in html
 
 
-def test_edit_page_serves_vendored_htmx(
+def test_detail_page_serves_vendored_htmx(
     authed_client: TestClient, db_session: Session, team: Team
 ) -> None:
     # The fragment has no <head>: the htmx script is the page's business,
-    # and the edit page is still a page (iteration 19 moves it to a dialog).
+    # and the edit fragment's page is the detail page (iteration 19).
     _submit(authed_client, db_session)
     (case,) = _created(db_session)
-    html = authed_client.get(f"/test-cases/{case.id}/edit").text
+    html = authed_client.get(f"/test-cases/{case.id}").text
     assert 'src="/static/js/htmx.min.js"' in html
     assert "cdn" not in html.lower()
 
@@ -778,8 +778,17 @@ def test_base_carries_the_case_dialog(authed_client: TestClient) -> None:
     # steps area scrolls (the max-h-64 is on [data-steps] in the form).
     assert "max-h-[90vh]" in tag
     assert "overflow" not in tag
-    # Escape and Cancel confirm a filled form: the cancel-event intercept.
+    # Escape and Cancel prompt only on a change: the cancel-event intercept
+    # compares the current form against the snapshot taken when the dialog
+    # opened (iteration 19 — the old "any field non-empty" rule would have
+    # prompted on every edit close, populated or not).
     assert "oncancel" in tag
+    assert "this.dataset.formSnapshot" in tag
     # The guard from the showModal fix: inner swaps (step rows, folder
     # options) bubble their after-swap to the dialog, and it must be a no-op.
-    assert "if (!this.open) this.showModal()" in tag
+    # The snapshot is taken in the same !this.open branch (iteration 19):
+    # the 400 re-render swaps a form into an already-open dialog, and
+    # re-snapshotting there would record unsaved work as the baseline.
+    assert "if (!this.open) {" in tag
+    assert "this.showModal()" in tag
+    assert "JSON.stringify([...new FormData(f).entries()])" in tag
