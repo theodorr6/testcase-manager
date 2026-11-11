@@ -1,16 +1,21 @@
 {#- Folder sidebar for the test case list (11b). The selection lives in the
     URL, and a page loaded without the JavaScript of the rest of the app
-    still navigates. The per-row ⋯ menu (15) is the native HTML popover API:
+    still navigates. The per-row ⋮ menu (15) is the native HTML popover API:
     the browser owns opening, outside-click dismissal, Escape and focus —
-    there is no custom JavaScript. -#}
+    there is no custom JavaScript. The open popover lives in the top layer,
+    where the containing block is the viewport, so iteration 15's `absolute`
+    offsets resolved against the window and the box landed in the corner of
+    the page; the popover is now anchored to its button with CSS anchor
+    positioning (15b). -#}
 
 {% macro _item(href, label, count, active=False, muted=False, indent=False, menu_id=None, menu_aria=None, menu_items=none) -%}
-{#- The row sits in a relative wrapper: the ⋯ button and its popover are
-    absolute, so they can never reflow the count or change the row's height
-    (the long-name case keeps the label's own behaviour). rounded-md (not the
-    larger radius) so the gap between items reads as separation: with
-    space-y-0.5 on the list, a hovering row touching the selected one's
-    highlight must not make the two blocks read as one (11b review). -#}
+{#- The row sits in a relative wrapper: the ⋮ button is absolute inside
+    it, and the popover is anchored to the button (15b), so neither can reflow
+    the count or change the row's height (the long-name case keeps the
+    label's own behaviour). rounded-md (not the larger radius) so the gap
+    between items reads as separation: with space-y-0.5 on the list, a
+    hovering row touching the selected one's highlight must not make the two
+    blocks read as one (11b review). -#}
 <div class="relative group">
   <a href="{{ href }}"
      class="flex items-center justify-between rounded-md py-1.5 {{ 'pl-7' if indent else 'pl-3' }} {{ 'pr-7' if menu_id else 'pr-3' }} text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 {{ 'bg-indigo-50 font-medium text-indigo-700' if active else ('text-slate-400' if muted else 'text-slate-700 hover:bg-slate-100') }}">
@@ -19,14 +24,23 @@
   </a>
   {% if menu_id %}
   {#- Visible on hover and focus, always on the active row (touch has no
-      hover). The aria-label names the row: ⋯ alone is nothing to a screen
-      reader. The row's own pr-7 reserves the button's space, so the count
-      sits put whether the button is shown or not. -#}
+      hover). The aria-label names the row: ⋮ alone is nothing to a screen
+      reader. The row's own pr-7 reserves the button's space — 24px button
+      (size-6) plus right-0.5 = 26px of the 28px — so the count sits put
+      whether the button is shown or not. -#}
+  {#- Deliberate inline-style exception (15b): anchor names are per-row custom
+      identifiers (--team-menu-1 ...), and Tailwind cannot generate a utility
+      per row. The inline styles are exactly the two custom properties, keyed
+      on menu_id like the popover id: a shared anchor name would send every
+      menu to one button. position-area and position-try-fallbacks are fixed
+      for every row, so they stay in classes as arbitrary-value utilities. -#}
   <button type="button" popovertarget="{{ menu_id }}"
           aria-label="{{ menu_aria }}"
-          class="absolute right-0.5 top-1/2 -translate-y-1/2 rounded-md px-1 text-sm leading-none text-slate-400 hover:bg-slate-200 hover:text-slate-600 focus:opacity-100 focus:outline-none focus:ring-2 focus:ring-indigo-500 {{ 'opacity-100' if active else 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100' }}">⋯</button>
+          style="anchor-name: --{{ menu_id }};"
+          class="absolute right-0.5 top-1/2 flex size-6 -translate-y-1/2 items-center justify-center rounded-md text-sm leading-none text-slate-400 hover:bg-slate-200 hover:text-slate-600 focus:opacity-100 focus:outline-none focus:ring-2 focus:ring-indigo-500 {{ 'opacity-100' if active else 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100' }}">⋮</button>
   <div id="{{ menu_id }}" popover
-       class="absolute right-0 top-full z-10 mt-1 min-w-36 rounded-lg border border-slate-200 bg-white p-1 shadow-sm">
+       style="position-anchor: --{{ menu_id }};"
+       class="absolute mt-1 min-w-36 rounded-lg border border-slate-200 bg-white p-1 shadow-sm [position-area:bottom_span-left] [position-try-fallbacks:flip-block]">
     {% for item_label, item_href in menu_items %}
     <a href="{{ item_href }}"
        class="block rounded-md px-3 py-1.5 text-sm {{ 'text-rose-600' if item_label == 'Delete' else 'text-slate-700' }} hover:bg-slate-100">{{ item_label }}</a>

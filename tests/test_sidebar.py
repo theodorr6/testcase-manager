@@ -504,3 +504,51 @@ def test_popover_ids_are_unique_across_teams_and_folders(
     ids = re.findall(r'id="(team-menu-\d+|folder-menu-\d+)" popover', aside)
     assert ids
     assert len(ids) == len(set(ids))
+
+
+# --- anchor positioning (iteration 15b) ------------------------------------------
+
+
+def _populate_menu_tree(db_session: Session) -> Team:
+    """Two folders on Payments plus two fresh teams with two folders each —
+    the same shape the popover-id uniqueness test builds."""
+    payments = db_session.scalars(select(Team).where(Team.name == "Payments")).one()
+    for name in ("Gateway", "Ledger"):
+        _folder(db_session, payments, name)
+    for team_name in ("Meridian", "Quill"):
+        team = _team(db_session, team_name)
+        _folder(db_session, team, "Alpha")
+        _folder(db_session, team, "Beta")
+    return payments
+
+
+def test_menu_button_glyph_is_vertical_ellipsis(
+    authed_client: TestClient, db_session: Session, test_cases: list[TestCase]
+) -> None:
+    # A horizontal ellipsis reads as truncated text, not as "more actions"
+    # (spec §6 says ⋮, the vertical one).
+    _populate_menu_tree(db_session)
+    aside = _aside(authed_client.get(LIST).text)
+    glyphs = re.findall(
+        r'<button [^>]*popovertarget="[^"]*"[^>]*>(.*?)</button>', aside, re.S
+    )
+    assert glyphs
+    for glyph in glyphs:
+        assert glyph == "\u22EE"  # ⋮ VERTICAL ELLIPSIS
+    assert "\u22EF" not in aside  # ⋯ HORIZONTAL ELLIPSIS is the wrong affordance
+
+
+def test_anchor_names_are_unique_across_teams_and_folders(
+    authed_client: TestClient, db_session: Session, test_cases: list[TestCase]
+) -> None:
+    # Every row needs its OWN anchor name, or every menu anchors to whichever
+    # button the browser resolves first: same count-vs-set check as the
+    # popover ids.
+    _populate_menu_tree(db_session)
+    aside = _aside(authed_client.get(LIST).text)
+    anchors = re.findall(r'anchor-name:\s*(--[A-Za-z][\w-]*)', aside)
+    assert anchors
+    assert len(anchors) == len(set(anchors))
+    # Each anchor is the row's menu id namespaced, matching that row's popover.
+    menu_ids = re.findall(r'id="(team-menu-\d+|folder-menu-\d+)" popover', aside)
+    assert sorted(f"--{m}" for m in menu_ids) == sorted(anchors)
