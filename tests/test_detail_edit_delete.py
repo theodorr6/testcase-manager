@@ -348,7 +348,7 @@ def test_delete_without_csrf_returns_403_and_keeps_the_case(
 def test_new_form_and_step_row_still_work(authed_client: TestClient) -> None:
     # /test-cases/new and /test-cases/step-row are literal paths; the dynamic
     # /test-cases/{id} route must not have swallowed them (a 422 is the symptom).
-    new_form = authed_client.get("/test-cases/new")
+    new_form = authed_client.get("/test-cases/new", headers={"HX-Request": "true"})
     assert new_form.status_code == 200
     assert new_form.text.count('name="step_action"') == 3
 

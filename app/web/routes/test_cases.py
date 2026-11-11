@@ -172,6 +172,12 @@ def _with_selected(
 # The display term is vocabulary (GLOSSARY.md): a case with no folder.
 UNFILED_LABEL = "\u2014 Unfiled \u2014"
 
+# The HTMX wiring the create form carries when it is the dialog's content
+# (iteration 18): the form posts itself, the response swaps into the dialog
+# (whose 400 opt-in in base.html lets the error re-render land), and the
+# success HX-Redirect leaves the dialog behind.
+CASE_DIALOG_FORM_ATTRS = 'hx-post="/test-cases" hx-target="#case-dialog" hx-swap="innerHTML"'
+
 
 def _folder_options(
     db: Session, team_id: int | None, current_case: TestCase | None = None
@@ -274,11 +280,15 @@ def _form_context(
     form_action: str,
     heading: str,
     cancel_href: str,
+    in_dialog: bool = False,
+    form_attrs: str = "",
 ) -> dict[str, object]:
-    """Everything form.html needs, for create and every re-render path.
+    """Everything the form partial needs, for create and every re-render path.
 
     form_action / heading / cancel_href are what one template serves for both
-    New and Edit without forking (iteration 6, section 3).
+    New and Edit without forking (iteration 6, section 3). in_dialog and
+    form_attrs are the dialog wrapper's share (iteration 18): the create path
+    sets them, the edit page passes neither and stays single-column.
     """
     return {
         **base_values,
@@ -290,6 +300,8 @@ def _form_context(
         "form_action": form_action,
         "heading": heading,
         "cancel_href": cancel_href,
+        "in_dialog": in_dialog,
+        "form_attrs": form_attrs,
     }
 
 
@@ -361,11 +373,18 @@ def _process_submission(
     heading: str,
     cancel_href: str,
     current_case: TestCase | None = None,
+    in_dialog: bool = False,
+    form_attrs: str = "",
 ) -> Response | TestCaseForm:
     """Everything POST /test-cases and POST /test-cases/{id} share, up to the
     write: a re-rendered form when the submission was a row action or failed
     validation, otherwise the validated form ready to create or update.
+
+    The re-render's shape follows the caller's: the create path answers with
+    the bare partial so the dialog swaps it in place, and the edit path keeps
+    answering with the full page (iteration 18, section 1).
     """
+    template = "test_cases/_form.html" if in_dialog else "test_cases/form.html"
     # Re-renders need the same options as the initial edit GET, so a failed
     # save on an edit keeps the case's inactive team/type selectable too.
     types, teams = _form_options(db, current_case)
@@ -377,7 +396,7 @@ def _process_submission(
     if row_action_rows is not None:
         return render(
             request,
-            "test_cases/form.html",
+            template,
             _form_context(
                 base_values=base_values,
                 steps=row_action_rows,
@@ -388,6 +407,8 @@ def _process_submission(
                 form_action=form_action,
                 heading=heading,
                 cancel_href=cancel_href,
+                in_dialog=in_dialog,
+                form_attrs=form_attrs,
             ),
             user=user,
         )
@@ -397,7 +418,7 @@ def _process_submission(
     if case_form is None or form_errors:
         return render(
             request,
-            "test_cases/form.html",
+            template,
             _form_context(
                 base_values=base_values,
                 steps=rows,
@@ -408,6 +429,8 @@ def _process_submission(
                 form_action=form_action,
                 heading=heading,
                 cancel_href=cancel_href,
+                in_dialog=in_dialog,
+                form_attrs=form_attrs,
             ),
             user=user,
             status_code=400,
@@ -468,6 +491,18 @@ async def list_page(
         "automated": "" if filters.automated is None else str(filters.automated).lower(),
     }
     query_string = urlencode({k: v for k, v in export_params.items() if v})
+    # The New test case button carries the sidebar selection into the
+    # dialog's defaults (iteration 18, section 4): the team and folder you
+    # are standing in should not be ones you pick again. "none" is the
+    # Unfiled sentinel (11b) and means no folder, not a broken value.
+    new_params: dict[str, str] = {}
+    if filters.team_id is not None:
+        new_params["team_id"] = str(filters.team_id)
+    if filters.folder_id is not None:
+        new_params["folder_id"] = str(filters.folder_id)
+    elif filters.unfiled:
+        new_params["folder_id"] = "none"
+    new_url = "/test-cases/new" + (f"?{urlencode(new_params)}" if new_params else "")
     # The template may not read settings itself (spec.md §10); the Jira base
     # URL is passed in so the cell can link or plain-text per spec §6.
     return render(
@@ -484,6 +519,7 @@ async def list_page(
             "type_options": type_options,
             "automated_options": AUTOMATED_OPTIONS,
             "export_url": "/test-cases/export.csv" + (f"?{query_string}" if query_string else ""),
+            "new_url": new_url,
             "is_filtered": has_selection or has_filters,
             "has_filters": has_filters,
             "has_selection": has_selection,
@@ -502,21 +538,69 @@ async def list_page(
     )
 
 
+def _prefill_selection(
+    db: Session, team_id: str | None, folder_id: str | None
+) -> tuple[int | None, int | None]:
+    """The form's defaults from the sidebar selection (iteration 18, section 4).
+
+    The values arrive from a URL someone may have edited, so they degrade the
+    way the list filters do (iteration 7): an inactive or missing team falls
+    back to no selection, a folder that does not belong to the given team is
+    ignored rather than an error, and "none" is the Unfiled sentinel (11b) —
+    explicitly no folder, not a broken value.
+    """
+    selected_team: int | None = None
+    if team_id:
+        try:
+            candidate = int(team_id)
+        except ValueError:
+            candidate = None
+        if candidate is not None:
+            team = db.get(Team, candidate)
+            if team is not None and team.is_active:
+                selected_team = candidate
+    if folder_id == "none":
+        return selected_team, None
+    selected_folder: int | None = None
+    if folder_id and selected_team is not None:
+        try:
+            candidate = int(folder_id)
+        except ValueError:
+            candidate = None
+        if candidate is not None:
+            folder = db.get(Folder, candidate)
+            if folder is not None and folder.team_id == selected_team:
+                selected_folder = candidate
+    return selected_team, selected_folder
+
+
 @router.get("/test-cases/new", response_class=HTMLResponse)
 async def new_test_case(
     request: Request,
     db: Session = Depends(get_db),
     user: User = Depends(require_login),
-) -> HTMLResponse:
+    team_id: str | None = None,
+    folder_id: str | None = None,
+) -> Response:
+    """The create form — a fragment for HTMX, a redirect for a plain visit.
+
+    The redirect rather than the 404 that GET /folders gives, deliberately:
+    /test-cases/new has been the normal way in since iteration 5 and may be
+    bookmarked, and landing on the list is a better answer to a bookmark than
+    a dead end (DECISIONS.md 2026-11-11).
+    """
+    if request.headers.get("HX-Request") != "true":
+        return RedirectResponse(url="/test-cases", status_code=303)
     types, teams = _active_options(db)
+    prefilled_team, prefilled_folder = _prefill_selection(db, team_id, folder_id)
     context = _form_context(
         base_values=dict(
             name="",
             prerequisites="",
             description="",
             type_id=None,
-            team_id=None,
-            folder_id=None,
+            team_id=prefilled_team,
+            folder_id=prefilled_folder,
             is_automated=False,
             jira_key="",
         ),
@@ -524,12 +608,14 @@ async def new_test_case(
         errors={},
         types=types,
         teams=teams,
-        folders=_folder_options(db, None),
+        folders=_folder_options(db, prefilled_team),
         form_action="/test-cases",
         heading="New test case",
         cancel_href="/test-cases",
+        in_dialog=True,
+        form_attrs=CASE_DIALOG_FORM_ATTRS,
     )
-    return render(request, "test_cases/form.html", context, user=user)
+    return render(request, "test_cases/_form.html", context, user=user)
 
 
 @router.post("/test-cases", response_class=HTMLResponse)
@@ -547,10 +633,12 @@ async def create_test_case(
         form_action="/test-cases",
         heading="New test case",
         cancel_href="/test-cases",
+        in_dialog=True,
+        form_attrs=CASE_DIALOG_FORM_ATTRS,
     )
     if isinstance(result, Response):
         return result
-    create(
+    case = create(
         db,
         name=result.name,
         prerequisites=result.prerequisites,
@@ -563,7 +651,10 @@ async def create_test_case(
         steps=result.steps,
         author=user,
     )
-    return RedirectResponse(url="/test-cases", status_code=303)
+    # HX-Redirect, not HX-Refresh: creating a folder should leave you where
+    # you were, creating a case should take you to it (DECISIONS.md
+    # 2026-11-11). The redirect is the whole answer, so the body is empty.
+    return Response(content="", headers={"HX-Redirect": f"/test-cases/{case.id}"})
 
 
 @router.get("/test-cases/step-row", response_class=HTMLResponse)

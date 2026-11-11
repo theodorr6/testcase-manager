@@ -1,6 +1,5 @@
 {% extends "base.html" %}
-{% from "components/buttons.html" import button, link_button, nav_link %}
-{% from "components/forms.html" import checkbox, field, select, text_input, textarea %}
+{% from "components/buttons.html" import nav_link %}
 
 {% block title %}{{ heading }} — Test Case Manager{% endblock %}
 
@@ -11,76 +10,13 @@
 {% block content %}
 <h1 class="text-lg font-semibold text-slate-900">{{ heading }}</h1>
 
-{#- One template serves New and Edit: the route supplies form_action, heading
-    and cancel_href (iteration 6, section 3). -#}
-<form method="post" action="{{ form_action }}" class="mt-4 max-w-2xl space-y-4">
-  {#- First child on purpose: a browser's implicit submission (Enter) sends
-      the first submit button in DOM order, and that must always be Save,
-      never Add step or Remove (iteration 5b, carry-over a). -#}
-  <button type="submit" class="hidden" aria-hidden="true" tabindex="-1">Save</button>
-  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-
-  {{ field("Name", "name", text_input("name", value=name, required=True), error=errors.get("name")) }}
-  {{ field("Prerequisites", "prerequisites", textarea("prerequisites", value=prerequisites, rows=2), error=errors.get("prerequisites")) }}
-  {{ field("Description", "description", textarea("description", value=description, rows=4), error=errors.get("description")) }}
-  {{ field("Type", "type_id", select("type_id", types, selected=type_id), error=errors.get("type_id")) }}
-  {#- hx-trigger="change": the team select's default trigger is change, but
-      the task spells it out — a folder belongs to one team, so the old team's
-      folders are wrong the instant the team changes. outerHTML replaces the
-      folder select node itself, keeping its label and error (11a, section 5). -#}
-  {{ field("Team", "team_id", select("team_id", teams, selected=team_id, attrs={"hx-get": "/folders/options", "hx-trigger": "change", "hx-target": "#folder_id", "hx-swap": "outerHTML"}), error=errors.get("team_id")) }}
-  {{ field("Folder", "folder_id", select("folder_id", folders, selected=folder_id), error=errors.get("folder_id")) }}
-
-  <div>
-    {{ checkbox("is_automated", "Covered by an automated test", checked=is_automated) }}
-  </div>
-  {{ field("Jira key", "jira_key", text_input("jira_key", value=jira_key, placeholder="QA-1234"), error=errors.get("jira_key")) }}
-
-  <fieldset class="rounded-lg border border-slate-200 p-3">
-    <legend class="px-1 text-sm font-medium text-slate-900">Steps</legend>
-    {% if errors.get("steps") %}
-    <p class="mb-2 text-xs text-rose-600">{{ errors["steps"] }}</p>
-    {% endif %}
-    {#- data-steps is the HTMX swap target; steps-rows starts the CSS step
-        counter (app/static/css/input.css), so row numbers stay correct after
-        in-browser adds and removes. -#}
-    {#- Column headers (iteration 17): placeholders disappear once a field has
-        content, so on a case with eight steps nothing else says which column
-        is which. Same grid template as the rows, or it will not line up;
-        hidden below md, where the rows stack and a two-column header would be
-        a lie. Plain text, not <label> — the field ids are duplicated across
-        rows, so a label would point at whichever the browser picked first. -#}
-    <div class="hidden gap-2 md:grid md:grid-cols-[1.25rem_minmax(0,1fr)_minmax(0,1fr)_5.5rem]">
-      <span></span>
-      <span class="text-xs font-medium text-slate-500">Action</span>
-      <span class="text-xs font-medium text-slate-500">Expected result</span>
-      <span></span>
-    </div>
-    <div data-steps class="steps-rows space-y-2">
-      {% include "test_cases/_step_rows.html" %}
-    </div>
-    <div class="mt-3">
-      {#- Still a real submit: with JavaScript off this posts add_step and
-          the server re-renders with a row added (the 5a fallback).
-          formnovalidate: it does not save, so it must not run the form's
-          constraint validation — the required Name field blocked the click
-          with JavaScript disabled (iteration 7, carry-over a). -#}
-      {{ button(
-        "Add step", variant="secondary", name="action", value="add_step",
-        attrs={
-          "hx-get": "/test-cases/step-row",
-          "hx-target": "[data-steps]",
-          "hx-swap": "beforeend",
-          "hx-on:click": "event.preventDefault()",
-          "formnovalidate": "formnovalidate",
-        }
-      ) }}
-    </div>
-  </fieldset>
-
-  <div class="flex items-center gap-2">
-    {{ button("Save", variant="primary") }}
-    {{ link_button("Cancel", href=cancel_href) }}
-  </div>
-</form>
+{#- Thin wrapper (iteration 18): the form is test_cases/_form.html, shared
+    with the create dialog, so it appears once in the templates. The wrapper
+    owns the page chrome and the edit page's layout — it passes no in_dialog,
+    so the form stays a single column, and it keeps the max-width the dialog
+    gets from its own element. (Iteration 19 moves edit into a dialog too,
+    reusing the partial; until then this page stays as it was.) -#}
+<div class="mt-4 max-w-2xl">
+  {% include "test_cases/_form.html" %}
+</div>
 {% endblock %}

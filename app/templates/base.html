@@ -75,5 +75,35 @@
     <dialog id="folder-dialog" class="m-auto rounded-lg p-6 shadow-sm"
             hx-on::after-swap="if (!this.open) this.showModal()"
             hx-on::before-swap="if (event.detail.xhr.status === 400) { event.detail.shouldSwap = true; event.detail.isError = false; }"></dialog>
+
+    {#- The dialog the list page's New test case button opens (iteration 18):
+        the create form's swap target. Same pattern as folder-dialog — one
+        element, and showModal() has to be called from script.
+
+        m-auto centres it (preflight zeroes margins); max-h-[90vh] caps it
+        without making the dialog itself scroll — Save and Cancel must stay
+        visible, and only the steps area scrolls (the max-h-64 lives on
+        [data-steps] in the form).
+
+        Inner swaps reach the after-swap handler too: htmx:afterSwap bubbles,
+        so an added step row and the team's folder options both land here —
+        the !this.open guard makes them no-ops, as it does on the 400 error
+        re-render (the showModal fix). The before-swap 400 opt-in is the
+        folder dialog's, for the same reason: the route returns 400 because
+        the status is part of the API and the tests assert it, and htmx does
+        not swap non-2xx by default.
+
+        oncancel is the Escape / Cancel guard (iteration 18, section 3): the
+        cancel event fires on both Escape and the Cancel button's
+        requestClose(). Dirty means the user put content in — a non-empty
+        text field, or a checked checkbox (an unchecked checkbox still has
+        the value "on", and the selects' server-filled defaults are not the
+        user's work, so they are not checked). preventDefault keeps the
+        dialog open; the explicit close() follows the confirmed yes. -#}
+    <dialog id="case-dialog"
+            class="m-auto max-h-[90vh] max-w-3xl rounded-lg p-6 shadow-sm"
+            oncancel="if ([...this.querySelectorAll('input,textarea')].some(f => f.type === 'checkbox' ? f.checked : f.type !== 'hidden' && f.value.trim() !== '')) { event.preventDefault(); if (confirm('The form has unsaved content that will be lost. Close anyway?')) this.close(); }"
+            hx-on::after-swap="if (!this.open) this.showModal()"
+            hx-on::before-swap="if (event.detail.xhr.status === 400) { event.detail.shouldSwap = true; event.detail.isError = false; }"></dialog>
   </body>
 </html>

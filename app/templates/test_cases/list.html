@@ -22,7 +22,11 @@
 {% block content %}
 <div class="flex items-center justify-between">
   <h1 class="text-lg font-semibold text-slate-900">Test cases ({{ cases | length }})</h1>
-  {{ link_button("New test case", href="/test-cases/new", variant="primary") }}
+  {#- Opens the case dialog (iteration 18): a button, like the sidebar's menu
+      items (16) — a fragment has no page to land on, so there is no href. The
+      button carries the sidebar selection, so the form's Team and Folder
+      default to where you are standing instead of making you pick again. -#}
+  {{ button("New test case", variant="primary", type="button", attrs={"hx-get": new_url, "hx-target": "#case-dialog", "hx-swap": "innerHTML"}) }}
 </div>
 
 {#- A GET form on purpose: it changes nothing, needs no CSRF, and the result

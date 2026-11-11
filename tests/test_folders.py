@@ -65,7 +65,7 @@ def _post_case_form(authed_client: TestClient, db_session: Session, url: str, **
     types = {t.name: t for t in db_session.scalars(select(TestCaseType)).all()}
     team = _teams(db_session)[0]
     data: dict = {
-        "csrf_token": _csrf(authed_client.get(NEW).text),
+        "csrf_token": _csrf(authed_client.get(NEW, headers={"HX-Request": "true"}).text),
         "name": "Folder assignment is stored on the case",
         "prerequisites": "",
         "description": "",
@@ -395,7 +395,7 @@ def test_posting_a_folder_from_a_different_team_is_rejected(
     response = authed_client.post(
         "/test-cases",
         data={
-            "csrf_token": _csrf(authed_client.get(NEW).text),
+            "csrf_token": _csrf(authed_client.get(NEW, headers={"HX-Request": "true"}).text),
             "name": "Mismatched pair",
             "prerequisites": "",
             "description": "",

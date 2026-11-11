@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.models.folder import Folder
 from app.models.team import Team
 from app.models.test_case import TestCase, TestStep
 from app.models.test_case_type import TestCaseType
@@ -20,6 +21,7 @@ from app.models.user import User
 
 NEW = "/test-cases/new"
 CREATE = "/test-cases"
+HX = {"HX-Request": "true"}
 CSRF_RE = re.compile(r'name="csrf_token" value="([^"]+)"')
 
 
@@ -29,13 +31,19 @@ def _csrf(html: str) -> str:
     return match.group(1)
 
 
-def _post_form(authed_client: TestClient, db_session: Session, **overrides):
-    """POST a valid form to /test-cases, applying overrides over the defaults."""
+def _post_form(
+    authed_client: TestClient, db_session: Session, headers: dict | None = None, **overrides
+):
+    """POST a valid form to /test-cases, applying overrides over the defaults.
+
+    headers goes on the request, not the form: the one-behaviour create
+    (iteration 18) must answer the same with and without HX-Request.
+    """
     types = {t.name: t for t in db_session.scalars(select(TestCaseType)).all()}
     team = db_session.scalars(select(Team)).first()
     assert team is not None
     data: dict = {
-        "csrf_token": _csrf(authed_client.get(NEW).text),
+        "csrf_token": _csrf(authed_client.get(NEW, headers=HX).text),
         "name": "Login rejects a wrong password",
         "prerequisites": "",
         "description": "The login page is open in a browser",
@@ -46,7 +54,7 @@ def _post_form(authed_client: TestClient, db_session: Session, **overrides):
         "step_expected_result": ["", "An error message appears"],
     }
     data.update(overrides)
-    return authed_client.post(CREATE, data=data)
+    return authed_client.post(CREATE, data=data, headers=headers or {})
 
 
 def _submit(authed_client: TestClient, db_session: Session, **overrides) -> None:
@@ -75,11 +83,111 @@ def test_new_form_requires_login(client: TestClient) -> None:
     assert response.headers["location"] == "/login"
 
 
-def test_new_form_renders_three_blank_step_rows(authed_client: TestClient) -> None:
+def test_new_without_hx_request_redirects_to_the_list(
+    authed_client: TestClient, db_session: Session
+) -> None:
+    # A plain (bookmarked) visit to /test-cases/new lands on the list rather
+    # than 404ing like GET /folders: the URL has been the normal way in since
+    # iteration 5 (DECISIONS.md 2026-11-11), and a list is a better answer
+    # to a bookmark than a dead end.
     response = authed_client.get(NEW)
+    assert response.status_code == 303
+    assert response.headers["location"] == "/test-cases"
+
+
+def test_new_with_hx_request_returns_the_form_partial(authed_client: TestClient) -> None:
+    # The dialog's content: a fragment, not a page — no <html, no nav — and a
+    # form that posts itself into the dialog, CSRF included.
+    response = authed_client.get(NEW, headers=HX)
+    assert response.status_code == 200
+    html = response.text
+    assert "<html" not in html
+    assert "<nav" not in html
+    assert '<form method="post" action="/test-cases"' in html
+    assert 'hx-post="/test-cases"' in html
+    assert 'hx-target="#case-dialog"' in html
+    assert 'name="csrf_token"' in html
+
+
+def test_new_form_renders_three_blank_step_rows(authed_client: TestClient) -> None:
+    response = authed_client.get(NEW, headers=HX)
     assert response.status_code == 200
     assert response.text.count('name="step_action"') == 3
     assert response.text.count('name="step_expected_result"') == 3
+
+
+# --- pre-fill from the sidebar (iteration 18, section 4) -------------------------
+
+
+def test_new_prefills_team_and_folder_from_the_query(
+    authed_client: TestClient, db_session: Session, team: Team
+) -> None:
+    folder = Folder(name="Login flow", team_id=team.id)
+    db_session.add(folder)
+    db_session.commit()
+    html = authed_client.get(
+        NEW, headers=HX, params={"team_id": str(team.id), "folder_id": str(folder.id)}
+    ).text
+    assert f'<option value="{team.id}" selected>' in html
+    assert f'<option value="{folder.id}" selected>' in html
+
+
+def test_new_ignores_a_folder_from_another_team(
+    authed_client: TestClient, db_session: Session, team: Team
+) -> None:
+    # A hand-edited URL with a mismatched pair degrades the way the list
+    # filters do: the folder part is dropped, not an error (iteration 7).
+    other = Team(name="Other group")
+    db_session.add(other)
+    db_session.commit()
+    foreign = Folder(name="Foreign", team_id=other.id)
+    db_session.add(foreign)
+    db_session.commit()
+    html = authed_client.get(
+        NEW, headers=HX, params={"team_id": str(team.id), "folder_id": str(foreign.id)}
+    ).text
+    assert f'<option value="{team.id}" selected>' in html
+    # Only the selected team's folders are offered at all (checked on the
+    # folder select alone: a type option may share the id).
+    folder_select = re.search(r'<select name="folder_id".*?</select>', html, re.S).group(0)
+    assert f'<option value="{foreign.id}"' not in folder_select
+
+
+def test_new_folder_id_none_selects_no_folder(
+    authed_client: TestClient, db_session: Session, team: Team
+) -> None:
+    # "none" is the Unfiled sentinel (11b): no folder, not an error.
+    folder = Folder(name="Unpicked", team_id=team.id)
+    db_session.add(folder)
+    db_session.commit()
+    html = authed_client.get(
+        NEW, headers=HX, params={"team_id": str(team.id), "folder_id": "none"}
+    ).text
+    folder_select = re.search(r'<select name="folder_id".*?</select>', html, re.S)
+    assert folder_select and "selected" not in folder_select.group(0)
+    assert f'<option value="{team.id}" selected>' in html
+
+
+def test_new_unknown_team_selects_none(authed_client: TestClient, db_session: Session) -> None:
+    team = Team(name="Known team")
+    db_session.add(team)
+    db_session.commit()
+    html = authed_client.get(NEW, headers=HX, params={"team_id": "999999"}).text
+    team_select = re.search(r'<select name="team_id".*?</select>', html, re.S)
+    assert team_select, "the active team's option must still be offered"
+    assert "selected" not in team_select.group(0)
+
+
+def test_new_inactive_team_falls_back_to_no_selection(
+    authed_client: TestClient, db_session: Session
+) -> None:
+    dormant = Team(name="Dormant group", is_active=False)
+    db_session.add(dormant)
+    db_session.commit()
+    html = authed_client.get(NEW, headers=HX, params={"team_id": str(dormant.id)}).text
+    team_select = re.search(r'<select name="team_id".*?</select>', html, re.S)
+    assert team_select
+    assert "selected" not in team_select.group(0)
 
 
 # --- create --------------------------------------------------------------------
@@ -90,12 +198,13 @@ def test_valid_submission_creates_case_and_redirects(
 ) -> None:
     types = {t.name: t for t in db_session.scalars(select(TestCaseType)).all()}
     response = _post_form(authed_client, db_session)
-    assert response.status_code == 303
-    assert response.headers["location"] == "/test-cases"
-
     cases = _created(db_session)
     assert len(cases) == 1
     case = cases[0]
+    # HX-Redirect, not HX-Refresh: creating a case takes you to it, and the
+    # redirect is the whole answer — no body (DECISIONS.md 2026-11-11).
+    assert response.headers["HX-Redirect"] == f"/test-cases/{case.id}"
+    assert response.text == ""
     assert case.name == "Login rejects a wrong password"
     assert case.description == "The login page is open in a browser"
     assert case.prerequisites is None
@@ -196,7 +305,7 @@ def test_implicit_submission_without_action_field_creates_case(
     response = authed_client.post(
         CREATE,
         data={
-            "csrf_token": _csrf(authed_client.get(NEW).text),
+            "csrf_token": _csrf(authed_client.get(NEW, headers=HX).text),
             "name": "Saved by pressing Enter",
             "type_id": str(types["Smoke"].id),
             "team_id": str(team.id),
@@ -204,9 +313,9 @@ def test_implicit_submission_without_action_field_creates_case(
             "step_expected_result": ["Something happens"],
         },
     )
-    assert response.status_code == 303
-    assert response.headers["location"] == "/test-cases"
     (case,) = _created(db_session)
+    assert response.headers["HX-Redirect"] == f"/test-cases/{case.id}"
+    assert response.text == ""
     assert case.name == "Saved by pressing Enter"
     assert len(case.steps) == 1
 
@@ -306,7 +415,7 @@ def test_both_step_fields_are_textareas_with_aria_labels(authed_client: TestClie
     # step_action used to be an <input>: one line of action and a placeholder
     # that sat lower than its textarea neighbour. Both are textareas now, and
     # the aria-labels replace <label>s, whose ids are duplicated across rows.
-    html = authed_client.get(NEW).text
+    html = authed_client.get(NEW, headers=HX).text
     assert '<input type="text" name="step_action"' not in html
     assert html.count('<textarea name="step_action"') == 3
     assert html.count('<textarea name="step_expected_result"') == 3
@@ -345,7 +454,7 @@ def test_remove_button_is_wrapped_in_a_plain_div_cell(authed_client: TestClient)
     # align-items and justify-items are stretch by default, so it fills the
     # 5.5rem column and the row's height. The plain <div> is the grid cell;
     # the button inside it is content-sized, like Add step (iteration 17 fix).
-    html = authed_client.get(NEW).text
+    html = authed_client.get(NEW, headers=HX).text
     parser = _StepRowButtonParent()
     parser.feed(html)
     assert [tag for tag, _ in parser.parents] == ["div"] * 3
@@ -357,7 +466,7 @@ def test_remove_button_is_wrapped_in_a_plain_div_cell(authed_client: TestClient)
 def test_new_form_rows_have_four_cells(authed_client: TestClient) -> None:
     # Number, action, expected, button — even the rows that carry a Remove
     # button, so a row with one and a row without keep the same template.
-    assert _cell_counts(authed_client.get(NEW).text) == [4, 4, 4]
+    assert _cell_counts(authed_client.get(NEW, headers=HX).text) == [4, 4, 4]
 
 
 def test_single_row_form_renders_the_empty_button_cell(
@@ -381,7 +490,7 @@ def test_single_row_form_renders_the_empty_button_cell(
 def test_column_header_shares_the_rows_grid_and_hides_below_md(
     authed_client: TestClient,
 ) -> None:
-    html = authed_client.get(NEW).text
+    html = authed_client.get(NEW, headers=HX).text
     # The header and the three rows are the only users of the template, and
     # the header is the only one of them that is hidden below md (there the
     # rows stack, and a two-column header would be a lie).
@@ -440,6 +549,28 @@ def test_missing_name_preserves_other_submitted_values(
     # The form must come back filled, not emptied: a silent wipe is the bug.
     assert "The login page is open in a browser" in response.text
     assert ">Open the login page</textarea>" in response.text
+    # The 400 re-renders the partial for the dialog to swap in place: no page
+    # chrome in it.
+    assert "<html" not in response.text
+    assert _created(db_session) == []
+
+
+def test_create_is_one_behaviour_with_and_without_hx(
+    authed_client: TestClient, db_session: Session, team: Team
+) -> None:
+    # POST /test-cases has no branch on HX-Request: the 400-with-partial
+    # answer is the API, and a plain client gets the same fragment.
+    for headers in (None, HX):
+        response = _post_form(
+            authed_client,
+            db_session,
+            headers=headers,
+            name="   ",
+            step_action=["Open the login page"],
+            step_expected_result=["The form is shown"],
+        )
+        assert response.status_code == 400
+        assert "<html" not in response.text
     assert _created(db_session) == []
 
 
@@ -554,7 +685,7 @@ def test_add_step_and_remove_buttons_skip_browser_validation(authed_client: Test
     # not the browser behaviour; the real check is manual. Moved here from
     # test_test_cases.py (iteration 8a, carry-over b): it exercises the form
     # page, and the other file covers the list.
-    html = authed_client.get(NEW).text
+    html = authed_client.get(NEW, headers=HX).text
     add = re.search(r'<button[^>]*value="add_step"[^>]*>', html)
     assert add, "Add step button missing"
     assert "formnovalidate" in add.group(0)
@@ -587,12 +718,68 @@ def test_step_row_endpoint_returns_a_fragment(
     assert "<body" not in html
 
 
-def test_form_page_serves_vendored_htmx_and_wires_add_step(
-    authed_client: TestClient, db_session: Session, team: Team
-) -> None:
-    html = authed_client.get(NEW).text
-    # Vendored, not a CDN: the script comes from /static.
-    assert 'src="/static/js/htmx.min.js"' in html
-    assert "cdn" not in html.lower()
+def test_form_partial_wires_add_step(authed_client: TestClient) -> None:
+    html = authed_client.get(NEW, headers=HX).text
     assert 'hx-get="/test-cases/step-row"' in html
     assert 'hx-swap="beforeend"' in html
+
+
+def test_edit_page_serves_vendored_htmx(
+    authed_client: TestClient, db_session: Session, team: Team
+) -> None:
+    # The fragment has no <head>: the htmx script is the page's business,
+    # and the edit page is still a page (iteration 19 moves it to a dialog).
+    _submit(authed_client, db_session)
+    (case,) = _created(db_session)
+    html = authed_client.get(f"/test-cases/{case.id}/edit").text
+    assert 'src="/static/js/htmx.min.js"' in html
+    assert "cdn" not in html.lower()
+
+
+# --- the dialog and the list page's button (iteration 18, section 2) --------------
+
+
+def test_list_page_button_opens_the_case_dialog(
+    authed_client: TestClient, db_session: Session
+) -> None:
+    html = authed_client.get("/test-cases").text
+    match = re.search(
+        r'<button[^>]*hx-get="/test-cases/new"[^>]*>\s*New test case\s*</button>', html
+    )
+    assert match, "the New test case button is gone or lost its hx-get"
+    assert 'hx-target="#case-dialog"' in match.group(0)
+
+
+def test_list_page_button_carries_the_sidebar_selection(
+    authed_client: TestClient, db_session: Session, team: Team
+) -> None:
+    html = authed_client.get("/test-cases", params={"team_id": str(team.id)}).text
+    assert f'hx-get="/test-cases/new?team_id={team.id}"' in html
+
+
+def test_list_page_button_carries_the_unfiled_sentinel(
+    authed_client: TestClient, db_session: Session, team: Team
+) -> None:
+    html = authed_client.get(
+        "/test-cases", params={"team_id": str(team.id), "folder_id": "none"}
+    ).text
+    # &amp;: Jinja escapes the attribute; the browser decodes it back to &.
+    assert f'hx-get="/test-cases/new?team_id={team.id}&amp;folder_id=none"' in html
+
+
+def test_base_carries_the_case_dialog(authed_client: TestClient) -> None:
+    html = authed_client.get("/test-cases").text
+    # .*? up to ></dialog>: [^>]* cannot span the oncancel handler, whose
+    # arrow functions contain > of their own.
+    match = re.search(r'<dialog id="case-dialog".*?></dialog>', html, re.S)
+    assert match, "no case dialog in base.html"
+    tag = match.group(0)
+    # The dialog must not scroll: Save and Cancel stay visible, and only the
+    # steps area scrolls (the max-h-64 is on [data-steps] in the form).
+    assert "max-h-[90vh]" in tag
+    assert "overflow" not in tag
+    # Escape and Cancel confirm a filled form: the cancel-event intercept.
+    assert "oncancel" in tag
+    # The guard from the showModal fix: inner swaps (step rows, folder
+    # options) bubble their after-swap to the dialog, and it must be a no-op.
+    assert "if (!this.open) this.showModal()" in tag

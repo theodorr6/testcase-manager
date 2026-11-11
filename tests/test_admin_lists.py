@@ -38,7 +38,7 @@ def _select_options(html: str, select_name: str) -> list[str]:
 
 
 def _new_form(authed_client: TestClient) -> str:
-    html = authed_client.get("/test-cases/new").text
+    html = authed_client.get("/test-cases/new", headers={"HX-Request": "true"}).text
     assert "step_action" in html
     return html
 
