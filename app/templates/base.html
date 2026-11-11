@@ -16,6 +16,11 @@
       <div class="max-w-6xl mx-auto px-4 flex items-center justify-between py-2">
         <span class="font-semibold text-slate-900">Test Case Manager</span>
         <nav class="flex items-center gap-4">
+          {#- The route in for folders when no team is selected (15): /folders
+              without a team_id renders its team picker. -#}
+          {% if current_user %}
+          {{ nav_link("Folders", href="/folders") }}
+          {% endif %}
           {#- Shown only to admins; the hiding is a courtesy, not the control —
               require_admin on every /admin/* route is the authorization
               (iteration 8a, section 3). -#}

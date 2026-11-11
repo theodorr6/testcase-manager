@@ -417,3 +417,90 @@ def test_query_count_flat_across_folder_count(
         db_session.add(Folder(team_id=scale.id, name=f"F{number}"))
     db_session.commit()
     assert page_statement_count() == with_one_folder
+
+
+# --- per-row menu (iteration 15) ---------------------------------------------------
+
+
+def _popover(aside_html: str, menu_id: str) -> str:
+    """The popover element for one menu id (it holds only <a> items, so the
+    first closing div ends it)."""
+    match = re.search(rf'id="{menu_id}" popover[^>]*>.*?</div>', aside_html, re.S)
+    assert match, f"no popover with id {menu_id}"
+    return match.group(0)
+
+
+def test_folder_menu_links_to_delete_confirmation_and_team_manage_page(
+    authed_client: TestClient, db_session: Session, test_cases: list[TestCase]
+) -> None:
+    payments = db_session.scalars(select(Team).where(Team.name == "Payments")).one()
+    login_flow = _folder(db_session, payments, "Login flow")
+    _case(db_session, payments, "A filed case", login_flow)
+    aside = _aside(authed_client.get(LIST).text)
+    popover = _popover(aside, f"folder-menu-{login_flow.id}")
+    # The two /folders links are Rename and New folder — both the team's
+    # manage page, where the rename form and the add form already live.
+    assert popover.count(f'href="/folders?team_id={payments.id}"') == 2
+    assert f'href="/folders/{login_flow.id}/delete"' in popover
+    # The button targets this popover and carries the row's name.
+    assert f'popovertarget="folder-menu-{login_flow.id}"' in aside
+    assert 'aria-label="Folder actions: Login flow"' in aside
+
+
+def test_team_menu_offers_new_folder(
+    authed_client: TestClient, db_session: Session, test_cases: list[TestCase]
+) -> None:
+    payments = db_session.scalars(select(Team).where(Team.name == "Payments")).one()
+    aside = _aside(authed_client.get(LIST).text)
+    popover = _popover(aside, f"team-menu-{payments.id}")
+    assert f'href="/folders?team_id={payments.id}"' in popover
+    assert 'aria-label="Team actions: Payments"' in aside
+
+
+def test_manage_team_in_team_menu_only_for_admins(
+    authed_client: TestClient,
+    admin_client: TestClient,
+    db_session: Session,
+    test_cases: list[TestCase],
+) -> None:
+    payments = db_session.scalars(select(Team).where(Team.name == "Payments")).one()
+    menu_id = f"team-menu-{payments.id}"
+    assert "/admin/teams" not in _popover(_aside(authed_client.get(LIST).text), menu_id)
+    assert "/admin/teams" in _popover(_aside(admin_client.get(LIST).text), menu_id)
+
+
+def test_unfiled_row_has_no_menu_button(
+    authed_client: TestClient, db_session: Session, test_cases: list[TestCase]
+) -> None:
+    payments = db_session.scalars(select(Team).where(Team.name == "Payments")).one()
+    _case(db_session, payments, "An unfiled case")  # no folder
+    aside = _aside(authed_client.get(LIST).text)
+    assert ">Unfiled</span>" in aside  # the row is definitely rendered
+    assert not re.search(r'aria-label="[^"]*Unfiled', aside)
+    assert not re.search(r'popovertarget="[^"]*unfiled', aside)
+    # Every button targets one rendered popover and nothing else: exactly
+    # one per team row and folder row, none for All or Unfiled.
+    buttons = re.findall(r'popovertarget="(team-menu-\d+|folder-menu-\d+)"', aside)
+    popovers = re.findall(r'id="(team-menu-\d+|folder-menu-\d+)" popover', aside)
+    assert sorted(buttons) == sorted(popovers)
+
+
+def test_nav_has_folders_link(authed_client: TestClient) -> None:
+    html = authed_client.get(LIST).text
+    assert re.search(r'<a href="/folders" class="[^"]*">Folders</a>', html)
+
+
+def test_popover_ids_are_unique_across_teams_and_folders(
+    authed_client: TestClient, db_session: Session, test_cases: list[TestCase]
+) -> None:
+    payments = db_session.scalars(select(Team).where(Team.name == "Payments")).one()
+    for name in ("Gateway", "Ledger"):
+        _folder(db_session, payments, name)
+    for team_name in ("Meridian", "Quill"):
+        team = _team(db_session, team_name)
+        _folder(db_session, team, "Alpha")
+        _folder(db_session, team, "Beta")
+    aside = _aside(authed_client.get(LIST).text)
+    ids = re.findall(r'id="(team-menu-\d+|folder-menu-\d+)" popover', aside)
+    assert ids
+    assert len(ids) == len(set(ids))

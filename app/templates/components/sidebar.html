@@ -1,31 +1,68 @@
-{#- Folder sidebar for the test case list (11b). The sidebar is links, not
-    state: the selection lives in the URL, and a page loaded without the
-    JavaScript of the rest of the app still navigates. -#}
+{#- Folder sidebar for the test case list (11b). The selection lives in the
+    URL, and a page loaded without the JavaScript of the rest of the app
+    still navigates. The per-row ⋯ menu (15) is the native HTML popover API:
+    the browser owns opening, outside-click dismissal, Escape and focus —
+    there is no custom JavaScript. -#}
 
-{% macro _item(href, label, count, active=False, muted=False, indent=False) -%}
-{#- rounded-md (not the larger radius) so the gap between items reads as
-    separation: with space-y-0.5 on the list, a hovering row touching the
-    selected one's highlight must not make the two blocks read as one. -#}
-<a href="{{ href }}"
-   class="flex items-center justify-between rounded-md py-1.5 pr-3 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 {{ 'pl-7' if indent else 'pl-3' }} {{ 'bg-indigo-50 font-medium text-indigo-700' if active else ('text-slate-400' if muted else 'text-slate-700 hover:bg-slate-100') }}">
-  <span>{{ label }}</span>
-  <span class="text-xs {{ 'text-indigo-600' if active else 'text-slate-400' }}">{{ count }}</span>
-</a>
+{% macro _item(href, label, count, active=False, muted=False, indent=False, menu_id=None, menu_aria=None, menu_items=none) -%}
+{#- The row sits in a relative wrapper: the ⋯ button and its popover are
+    absolute, so they can never reflow the count or change the row's height
+    (the long-name case keeps the label's own behaviour). rounded-md (not the
+    larger radius) so the gap between items reads as separation: with
+    space-y-0.5 on the list, a hovering row touching the selected one's
+    highlight must not make the two blocks read as one (11b review). -#}
+<div class="relative group">
+  <a href="{{ href }}"
+     class="flex items-center justify-between rounded-md py-1.5 {{ 'pl-7' if indent else 'pl-3' }} {{ 'pr-7' if menu_id else 'pr-3' }} text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 {{ 'bg-indigo-50 font-medium text-indigo-700' if active else ('text-slate-400' if muted else 'text-slate-700 hover:bg-slate-100') }}">
+    <span>{{ label }}</span>
+    <span class="text-xs {{ 'text-indigo-600' if active else 'text-slate-400' }}">{{ count }}</span>
+  </a>
+  {% if menu_id %}
+  {#- Visible on hover and focus, always on the active row (touch has no
+      hover). The aria-label names the row: ⋯ alone is nothing to a screen
+      reader. The row's own pr-7 reserves the button's space, so the count
+      sits put whether the button is shown or not. -#}
+  <button type="button" popovertarget="{{ menu_id }}"
+          aria-label="{{ menu_aria }}"
+          class="absolute right-0.5 top-1/2 -translate-y-1/2 rounded-md px-1 text-sm leading-none text-slate-400 hover:bg-slate-200 hover:text-slate-600 focus:opacity-100 focus:outline-none focus:ring-2 focus:ring-indigo-500 {{ 'opacity-100' if active else 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100' }}">⋯</button>
+  <div id="{{ menu_id }}" popover
+       class="absolute right-0 top-full z-10 mt-1 min-w-36 rounded-lg border border-slate-200 bg-white p-1 shadow-sm">
+    {% for item_label, item_href in menu_items %}
+    <a href="{{ item_href }}"
+       class="block rounded-md px-3 py-1.5 text-sm {{ 'text-rose-600' if item_label == 'Delete' else 'text-slate-700' }} hover:bg-slate-100">{{ item_label }}</a>
+    {% endfor %}
+  </div>
+  {% endif %}
+</div>
 {%- endmacro %}
 
 {% macro all_item(count, active=False) -%}
 {{ _item("/test-cases", "All test cases", count, active=active) }}
 {%- endmacro %}
 
-{% macro team_item(team, active=False) -%}
+{% macro team_item(team, current_user, active=False) -%}
+{#- Teams get no Delete: they are deactivated, never hard-deleted (spec §6),
+    so offering it would promise something the app does not do. Manage team
+    is admin-only. current_user is passed in from the sidebar macro: macros
+    cannot see the template context, only what they are called with. -#}
+{% if current_user is not none and current_user.is_admin %}
+{% set menu_items = [("New folder", "/folders?team_id=" ~ team.id),
+                     ("Manage team", "/admin/teams")] %}
+{% else %}
+{% set menu_items = [("New folder", "/folders?team_id=" ~ team.id)] %}
+{% endif %}
 {{ _item(
     "/test-cases?team_id=" ~ team.id,
     team.name ~ (" (inactive)" if not team.is_active else ""),
     team.count,
     active=active,
     muted=not team.is_active,
+    menu_id="team-menu-" ~ team.id,
+    menu_aria="Team actions: " ~ team.name,
+    menu_items=menu_items,
 ) }}
 {%- endmacro %}
+
 
 {% macro folder_item(team, folder, active=False) -%}
 {{ _item(
@@ -34,10 +71,19 @@
     folder.count,
     active=active,
     indent=True,
+    menu_id="folder-menu-" ~ folder.id,
+    menu_aria="Folder actions: " ~ folder.name,
+    menu_items=[
+        ("Rename", "/folders?team_id=" ~ team.id),
+        ("Delete", "/folders/" ~ folder.id ~ "/delete"),
+        ("New folder", "/folders?team_id=" ~ team.id),
+    ],
 ) }}
 {%- endmacro %}
 
-{#- "none" is the unfiled sentinel in the query string (11b, section 3). -#}
+{#- "none" is the unfiled sentinel in the query string (11b, section 3).
+    The Unfiled row gets no menu: it is a display term, not a row in the
+    database (spec §6, iteration 15). -#}
 {% macro unfiled_item(team, count, active=False) -%}
 {{ _item(
     "/test-cases?team_id=" ~ team.id ~ "&folder_id=none",
@@ -48,7 +94,9 @@
 ) }}
 {%- endmacro %}
 
-{% macro sidebar(teams, all_count, selected_team_id=None, selected_folder_id=None, selected_unfiled=False) -%}
+{#- current_user comes in, not from the context: the template context is not
+    visible inside a macro (render() injects it for pages, not for macros). -#}
+{% macro sidebar(teams, all_count, selected_team_id=None, selected_folder_id=None, selected_unfiled=False, current_user=none) -%}
 {#- Spacing between items, not padding around them: a taller highlight is
     worse than a gap, and the gap is what keeps a hovered row's background
     from running into the selected row's (11b review). -#}
@@ -56,7 +104,7 @@
   <div class="space-y-0.5 rounded-lg border border-slate-200 bg-white p-2">
     {{ all_item(all_count, active=selected_team_id is none and selected_folder_id is none and not selected_unfiled) }}
     {% for team in teams %}
-    {{ team_item(team, active=selected_team_id == team.id and selected_folder_id is none and not selected_unfiled) }}
+    {{ team_item(team, current_user, active=selected_team_id == team.id and selected_folder_id is none and not selected_unfiled) }}
     {% if team.folders or team.unfiled > 0 %}
     {#- The nested folder list gets its own spacing container. -#}
     <div class="space-y-0.5">

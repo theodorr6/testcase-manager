@@ -1,6 +1,6 @@
 # Alternative reverse proxy, for a company that already runs nginx.
 #
-# Caddy is the default (deploy/Caddyfile) because it handles certificates
+# Caddy is the default (deploy/Caddyfile.example) because it handles certificates
 # automatically. With nginx you manage the certificate yourself — see
 # README.md → TLS and the cookie trap for what "yourself" means when the
 # VPS has no public DNS name.
@@ -18,6 +18,8 @@ server {
 server {
     listen 443 ssl;
     http2 on;
+    # nginx < 1.25.1 (Ubuntu 24.04 ships 1.24): delete the http2 line above and
+    # write the listen line as `listen 443 ssl http2;` instead.
     server_name tcm.example.com;
 
     # Company-issued or self-signed certificate (README.md → TLS and the

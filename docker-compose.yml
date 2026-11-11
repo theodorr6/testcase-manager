@@ -1,4 +1,4 @@
-# The whole deployment target: this file, the Caddyfile (or nginx) and a
+# The whole deployment target: this file, the Caddyfile.example (or nginx) and a
 # .env copied from .env.example. See README.md → Deployment.
 services:
   tcm:

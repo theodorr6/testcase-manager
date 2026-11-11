@@ -16,7 +16,7 @@
 {% block layout %}grid gap-6 md:grid-cols-[16rem_1fr]{% endblock %}
 
 {% block sidebar %}
-{{ sidebar(sidebar_teams, sidebar_all_count, selected_team_id, selected_folder_id, selected_unfiled) }}
+{{ sidebar(sidebar_teams, sidebar_all_count, selected_team_id, selected_folder_id, selected_unfiled, current_user) }}
 {% endblock %}
 
 {% block content %}

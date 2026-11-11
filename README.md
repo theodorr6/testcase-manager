@@ -88,7 +88,7 @@ ruff format .
 
 Target: Docker on one company VPS, behind a reverse proxy, SQLite on a
 mounted volume. One instance, five users, internal network. The whole stack
-is `docker-compose.yml` + the `.env` + the Caddyfile (or nginx).
+is `docker-compose.yml` + the `.env` + the Caddyfile.example (or nginx).
 
 ### Build and run
 
@@ -97,18 +97,17 @@ cd /opt/tcm                      # wherever the repo lives on the VPS
 git pull
 cp .env.example .env             # first time only — then edit .env
 docker compose up -d --build
+docker compose ps                # wait for "healthy"
+curl -s http://127.0.0.1:8000/healthz     # {"status": "ok"}
 ```
 
 Note that the `.env.example` values are the localhost ones: in the server's
 `.env`, `SECURE_COOKIES` must be `true` (the app is behind a TLS proxy — see
 TLS and the cookie trap below).
-docker compose ps                # wait for "healthy"
-curl -s http://127.0.0.1:8000/healthz     # {"status": "ok"}
-```
 
 The port is published to `127.0.0.1` only, so the app is not reachable from
 the network; it is reachable only through the reverse proxy, configured
-from `deploy/Caddyfile` (default — automatic certificates) or
+from `deploy/Caddyfile.example` (default — automatic certificates) or
 `deploy/nginx.conf.example`.
 
 `SECRET_KEY` must be **stable across deploys**. Sessions are signed cookies,
@@ -140,12 +139,11 @@ Sign in at the app's URL, then create the other four accounts under
 **Symptom: login appears to succeed, then you are redirected straight back
 to the login page, with no error anywhere.** If you are seeing that, this is
 why: with `SECURE_COOKIES=true`, the session cookie is set `secure`, and a
-`secure`
-cookie is **not sent over plain HTTP**. Behind an HTTP-only proxy the
+`secure` cookie is **not sent over plain HTTP**. Behind an HTTP-only proxy the
 browser silently refuses to store or send the cookie, so every request after
 the login redirect arrives anonymous again. The fix is not in the app —
 signing in over plain HTTP must not work — it is serving the app over
-HTTPS and letting the proxy do the TLS. That is what `deploy/Caddyfile` is
+HTTPS and letting the proxy do the TLS. That is what `deploy/Caddyfile.example` is
 for, and it is three lines because Caddy obtains and renews certificates
 automatically.
 
