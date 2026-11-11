@@ -52,6 +52,7 @@ def _create_folder(authed_client: TestClient, db_session: Session, team: Team, n
         "/folders",
         data={"team_id": str(team.id), "name": name, "csrf_token": _csrf(dialog.text)},
     )
+    assert response.status_code == 204
     assert response.headers.get("HX-Refresh") == "true"
 
 
@@ -95,6 +96,23 @@ def test_anonymous_is_redirected_to_login_on_every_folder_route(client: TestClie
         assert response.headers["location"] == "/login", (method, url)
 
 
+def test_create_success_answers_204_with_no_redirect(
+    authed_client: TestClient, db_session: Session, teams: list[Team]
+):
+    """16 fix: success is a bodiless 204 with HX-Refresh, not a 303. htmx
+    follows a redirect before it ever sees the header, so the 303 could only
+    deliver the redirect target's page into the dialog; the location header
+    must be absent outright — that is the regression this test guards."""
+    team = teams[0]
+    token = _csrf(authed_client.get(f"/folders/new?team_id={team.id}").text)
+    response = authed_client.post(
+        "/folders", data={"team_id": str(team.id), "name": "Login flow", "csrf_token": token}
+    )
+    assert response.status_code == 204
+    assert response.headers.get("HX-Refresh") == "true"
+    assert "location" not in response.headers
+
+
 def test_the_folders_page_is_gone(authed_client: TestClient) -> None:
     # 16: the page went with the dialog; a bookmarked URL must 404, not render
     # a bare unstyled fragment.
@@ -115,19 +133,19 @@ def test_a_signed_in_non_admin_can_create_rename_and_delete(
     response = authed_client.post(
         "/folders", data={"team_id": str(team.id), "name": "Login flow", "csrf_token": token}
     )
-    assert response.status_code == 303
+    assert response.status_code == 204
     assert response.headers.get("HX-Refresh") == "true"
     folder = _folders_of(db_session, team)[0]
 
     response = authed_client.post(
         f"/folders/{folder.id}", data={"name": "Sign in", "csrf_token": token}
     )
-    assert response.status_code == 303
+    assert response.status_code == 204
     assert response.headers.get("HX-Refresh") == "true"
     assert db_session.get(Folder, folder.id).name == "Sign in"
 
     response = authed_client.post(f"/folders/{folder.id}/delete", data={"csrf_token": token})
-    assert response.status_code == 303
+    assert response.status_code == 204
     assert response.headers.get("HX-Refresh") == "true"
     assert db_session.get(Folder, folder.id) is None
 
@@ -212,7 +230,7 @@ def test_deleting_a_folder_unfiles_its_cases_rather_than_deleting_them(
 
     token = _csrf(authed_client.get(f"/folders/new?team_id={team.id}").text)
     response = authed_client.post(f"/folders/{folder.id}/delete", data={"csrf_token": token})
-    assert response.status_code == 303
+    assert response.status_code == 204
     assert response.headers.get("HX-Refresh") == "true"
     assert db_session.get(Folder, folder.id) is None
     # The cases survive, now Unfiled: that is the feature (spec.md §6).

@@ -9,7 +9,7 @@ fragments; there is no folder management page (16, DECISIONS.md 2026-11-11).
 """
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, Response
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
 from starlette.datastructures import FormData, QueryParams
@@ -44,14 +44,19 @@ def _duplicate_message(existing: str) -> str:
     return f'A folder named "{existing}" already exists in this team.'
 
 
-def _hx_refresh(location: str) -> RedirectResponse:
+def _hx_refresh() -> Response:
     """HX-Refresh is the deliberate dull option (16, section 3): the page
     reloads, the sidebar shows the new folder, and the dialog is gone. An
     out-of-band sidebar swap is nicer and several times the code, and at five
-    users and a sub-100ms render there is nothing to win. The 303 location is
-    for a client without htmx: it navigates to the list instead of an empty
-    body, while htmx refreshes and never follows the redirect."""
-    return RedirectResponse(url=location, status_code=303, headers={"HX-Refresh": "true"})
+    users and a sub-100ms render there is nothing to win. htmx reads the
+    header and reloads the page itself, so the answer is a bodiless 204 —
+    not a 303, which the XHR would follow before htmx saw the header, and
+    htmx would swap the target's full page into the dialog. 204 is also
+    htmx's no-swap-by-default status, a second line of defence against that
+    swap. No location at all: folder management has been HTMX-only since 16
+    (DECISIONS.md 2026-11-11), so there is no non-HTMX client to land on a
+    page."""
+    return Response(status_code=204, headers={"HX-Refresh": "true"})
 
 
 @router.get("")
@@ -68,7 +73,7 @@ async def create_folder(
     db: Session = Depends(get_db),
     user: User = Depends(require_login),
     _csrf: None = Depends(require_csrf),
-) -> RedirectResponse:
+) -> Response:
     form = await request.form()
     team_id = _team_id_from_query(form)
     name_value = str(form.get("name", ""))
@@ -107,7 +112,7 @@ async def create_folder(
             user=user,
             status_code=400,
         )
-    return _hx_refresh(f"/test-cases?team_id={team_id}")
+    return _hx_refresh()
 
 
 @router.get("/new", response_class=HTMLResponse)
@@ -210,7 +215,7 @@ async def rename_folder(
     db: Session = Depends(get_db),
     user: User = Depends(require_login),
     _csrf: None = Depends(require_csrf),
-) -> RedirectResponse:
+) -> Response:
     folder = folders_service.get(db, folder_id)
     if folder is None:
         raise HTTPException(status_code=404, detail="Folder not found")
@@ -236,7 +241,7 @@ async def rename_folder(
             user=user,
             status_code=400,
         )
-    return _hx_refresh(f"/test-cases?team_id={folder.team_id}")
+    return _hx_refresh()
 
 
 @router.post("/{folder_id}/delete")
@@ -245,10 +250,9 @@ async def delete_folder(
     db: Session = Depends(get_db),
     user: User = Depends(require_login),
     _csrf: None = Depends(require_csrf),
-) -> RedirectResponse:
+) -> Response:
     folder = folders_service.get(db, folder_id)
     if folder is None:
         raise HTTPException(status_code=404, detail="Folder not found")
-    team_id = folder.team_id
     folders_service.delete(db, folder)
-    return _hx_refresh(f"/test-cases?team_id={team_id}")
+    return _hx_refresh()
