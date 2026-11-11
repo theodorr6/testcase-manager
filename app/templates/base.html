@@ -70,8 +70,10 @@
         m-auto is load-bearing: Tailwind preflight zeroes every element's
         margin, and the UA stylesheet's margin: auto is what centres a modal
         dialog — without it the dialog sits top-left. -#}
+    <!-- the after-swap handler also runs on the 400 error re-render, and
+         showModal() throws InvalidStateError on an open dialog — hence the guard -->
     <dialog id="folder-dialog" class="m-auto rounded-lg p-6 shadow-sm"
-            hx-on::after-swap="this.showModal()"
+            hx-on::after-swap="if (!this.open) this.showModal()"
             hx-on::before-swap="if (event.detail.xhr.status === 400) { event.detail.shouldSwap = true; event.detail.isError = false; }"></dialog>
   </body>
 </html>
