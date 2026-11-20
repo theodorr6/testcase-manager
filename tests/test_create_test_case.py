@@ -791,4 +791,25 @@ def test_base_carries_the_case_dialog(authed_client: TestClient) -> None:
     # re-snapshotting there would record unsaved work as the baseline.
     assert "if (!this.open) {" in tag
     assert "this.showModal()" in tag
-    assert "JSON.stringify([...new FormData(f).entries()])" in tag
+    # The dirty-check string is built by one named helper in base.html
+    # (19-fix): the oncancel and the after-swap snapshot both call it,
+    # and neither inlines its own copy — a second copy would drift and
+    # the guard would misbehave silently (an added-but-untouched step
+    # row prompts on Escape).
+    assert tag.count("caseFormState(f)") >= 2
+    assert "FormData" not in tag
+
+
+def test_base_defines_the_form_state_helper_once(authed_client: TestClient) -> None:
+    html = authed_client.get("/test-cases").text
+    # Exactly one definition, in an inline <script> (the app serves no
+    # CSP; a strict one would already break the existing inline handlers).
+    assert html.count("function caseFormState(f)") == 1
+    # The htmx script tag has a src, so a bare <script> is the inline one.
+    match = re.search(r"<script>(.*?)</script>", html, re.S)
+    assert match, "the helper's inline <script> is gone"
+    body = match.group(1)
+    assert "function caseFormState(f)" in body
+    # The rule: entries whose value is empty after trimming are omitted
+    # from the string, on both sides of the comparison.
+    assert ".trim()" in body

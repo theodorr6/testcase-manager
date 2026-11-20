@@ -10,6 +10,22 @@
     {#- HTMX 2.0.11, vendored at /static/js/htmx.min.js — internal networks
         may not reach a CDN (see README.md). -#}
     <script defer src="/static/js/htmx.min.js"></script>
+    {#- caseFormState: the dirty-check string, one copy (19, section 3).
+        #case-dialog's oncancel and its after-swap snapshot both call it,
+        so the two sides of the comparison are built identically — inlined
+        in the two attributes they could drift and the guard would
+        misbehave silently. Entries empty after trimming are omitted,
+        so a step row that was added but never typed in contributes
+        nothing and Escape closes without asking: the server drops
+        blank-action rows on save anyway, so there is nothing to lose.
+        Inline rather than in /static/js/: no build step, and the app
+        sets no CSP (a strict one would already break the inline
+        handlers). -#}
+    <script>
+      function caseFormState(f) {
+        return JSON.stringify([...new FormData(f).entries()].filter(([, v]) => v.trim() !== ""));
+      }
+    </script>
   </head>
   <body class="bg-slate-50 font-sans text-sm text-slate-700">
     <header class="sticky top-0 z-10 border-b border-slate-200 bg-white">
@@ -101,14 +117,15 @@
         would prompt on every close, including one that loses nothing. The
         rule is now a snapshot: the form's state is recorded when the dialog
         opens (dataset.formSnapshot, in the after-swap handler below), and
-        oncancel prompts only if the current FormData differs from it. That
-        rule is correct for create too — an untouched create form equals its
-        own snapshot — so it replaces the heuristic, not sits beside it.
+        oncancel prompts only if caseFormState(f) — the trim-empty string
+        from the <script> in head — differs from it. That rule is correct
+        for create too — an untouched create form equals its own snapshot —
+        so it replaces the heuristic, not sits beside it.
         preventDefault keeps the dialog open; the explicit close() follows
         the confirmed yes. -#}
     <dialog id="case-dialog"
             class="m-auto max-h-[90vh] max-w-3xl rounded-lg p-6 shadow-sm"
-            oncancel="const f = this.querySelector('form'); if (f && JSON.stringify([...new FormData(f).entries()]) !== this.dataset.formSnapshot) { event.preventDefault(); if (confirm('You have unsaved changes that will be lost. Close anyway?')) this.close(); }"
+            oncancel="const f = this.querySelector('form'); if (f && caseFormState(f) !== this.dataset.formSnapshot) { event.preventDefault(); if (confirm('You have unsaved changes that will be lost. Close anyway?')) this.close(); }"
             {#- The snapshot is taken here, and ONLY here, behind the same
                  !this.open guard as showModal(): the 400 re-render swaps a
                  new form into an already-open dialog, and re-snapshotting
@@ -116,7 +133,7 @@
                  — Escape would then close the dialog without asking. The
                  guard looks like a redundant condition; it is not
                  (iteration 19, section 3). -#}
-            hx-on::after-swap="if (!this.open) { const f = this.querySelector('form'); if (f) this.dataset.formSnapshot = JSON.stringify([...new FormData(f).entries()]); this.showModal(); }"
+            hx-on::after-swap="if (!this.open) { const f = this.querySelector('form'); if (f) this.dataset.formSnapshot = caseFormState(f); this.showModal(); }"
             hx-on::before-swap="if (event.detail.xhr.status === 400) { event.detail.shouldSwap = true; event.detail.isError = false; }"></dialog>
   </body>
 </html>

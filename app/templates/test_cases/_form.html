@@ -2,7 +2,8 @@
     18, iteration 19): the <form> element and everything in it, and nothing
     else — no page chrome, no base.html. The markup lives here once, and the
     dialog's layout is the only layout (iteration 19 removed the page wrapper
-    and its in_dialog conditionals): the short fields sit in a second column
+    that had been its second layout, and the conditionals that switched
+    between them): the short fields sit in a second column
     beside the long-form ones from md up, the steps area is the only thing
     that scrolls, and Cancel closes the dialog. form_attrs carries the
     dialog's HTMX wiring and differs per trigger: the post URL is
