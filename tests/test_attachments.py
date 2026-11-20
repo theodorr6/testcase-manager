@@ -1,9 +1,9 @@
-"""Tests for attachments, iteration 20a (spec.md §6, §7; DECISIONS.md 2026-11-20).
+"""Tests for attachments, iterations 20a and 20b (spec.md §6, §7; DECISIONS.md
+2026-11-20).
 
-Covered here: the table and storage, uploading from the create dialog, the
-download route, the detail page listing, the filename sanitising and the
-header construction. Iteration 20b owes uploading from the edit dialog and
-deleting an attachment.
+Covered here: the table and storage, uploading from the create dialog and the
+edit dialog, the download route, deleting one attachment, the detail page
+listing, the filename sanitising and the header construction.
 
 Expected values come from the spec: at most 10 attachments per case, each at
 most 10 MB; downloads are always application/octet-stream with
@@ -584,6 +584,218 @@ def test_deleting_a_case_whose_file_is_missing_from_disk_still_succeeds(
     assert response.status_code == 303
     assert db_session.get(TestCase, case.id) is None
     assert list(db_session.scalars(select(Attachment)).all()) == []
+
+
+# --- uploading from the edit dialog ----------------------------------------------
+
+
+def _post_update(
+    authed_client: TestClient,
+    db_session: Session,
+    case: TestCase,
+    files: list[tuple[str | None, bytes, str]] | None = None,
+) -> "TestClient":
+    """POST a valid update with (optionally) file parts; return the response."""
+    multipart = (
+        [("files", (name, content, content_type)) for name, content, content_type in files]
+        if files is not None
+        else None
+    )
+    return authed_client.post(
+        f"/test-cases/{case.id}", data=_valid_data(authed_client, db_session), files=multipart
+    )
+
+
+def _case_with_n_files(
+    authed_client: TestClient, db_session: Session, count: int
+) -> TestCase:
+    """A case with `count` stored attachments (direct rows; no upload POST)."""
+    _post_case(authed_client, db_session)
+    case = _created_case(db_session)
+    for i in range(count):
+        stored_name = attachments_service.store(b"old")
+        db_session.add(
+            Attachment(
+                test_case_id=case.id,
+                stored_name=stored_name,
+                original_filename=f"existing{i}.txt",
+                size_bytes=3,
+                content_type="text/plain",
+                uploaded_by_id=case.author_id,
+            )
+        )
+    db_session.commit()
+    return case
+
+
+def test_update_with_two_files_adds_them_and_keeps_the_existing(
+    authed_client: TestClient, db_session: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    uploads = _uploads(tmp_path, monkeypatch)
+    case, existing = _case_with_file(authed_client, db_session, "old.txt", b"old")
+    response = _post_update(
+        authed_client,
+        db_session,
+        case,
+        files=[("a.txt", b"111", "text/plain"), ("b.txt", b"222", "text/plain")],
+    )
+    assert response.status_code == 200
+    assert response.headers["HX-Refresh"] == "true"
+    rows = list(
+        db_session.scalars(select(Attachment).where(Attachment.test_case_id == case.id)).all()
+    )
+    assert [row.original_filename for row in rows] == ["old.txt", "a.txt", "b.txt"]
+    # Adding never replaces: the old row and its file are both intact.
+    assert existing.id in {row.id for row in rows}
+    assert (uploads / existing.stored_name).read_bytes() == b"old"
+    assert {path.name for path in uploads.iterdir()} == {row.stored_name for row in rows}
+
+
+def test_case_at_the_count_cap_rejects_more_and_writes_nothing(
+    authed_client: TestClient, db_session: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    uploads = _uploads(tmp_path, monkeypatch)
+    case = _case_with_n_files(authed_client, db_session, 9)
+    before = sorted(path.name for path in uploads.iterdir())
+    assert len(before) == 9
+    response = _post_update(
+        authed_client,
+        db_session,
+        case,
+        files=[("one.txt", b"x", "text/plain"), ("two.txt", b"y", "text/plain")],
+    )
+    assert response.status_code == 400
+    # The message names BOTH numbers: an empty-looking drop zone with "too
+    # many files" would be baffling (20b, section 1).
+    assert "already has 9 files" in response.text
+    assert "can add 1 more" in response.text
+    # The nine are kept, and the directory is byte-for-byte unchanged — no
+    # new file was written before the count was checked.
+    rows = list(
+        db_session.scalars(select(Attachment).where(Attachment.test_case_id == case.id)).all()
+    )
+    assert len(rows) == 9
+    after = sorted(path.name for path in uploads.iterdir())
+    assert after == before
+    # A 400 loses the chosen files exactly as it does on create.
+    assert "Please re-select your files" in response.text
+
+
+def test_edit_fragment_lists_the_existing_attachments_without_delete(
+    authed_client: TestClient, db_session: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _uploads(tmp_path, monkeypatch)
+    case, row = _case_with_file(
+        authed_client, db_session, "report.har", b"x" * 2048, "application/json"
+    )
+    html = authed_client.get(f"/test-cases/{case.id}/edit", headers=HX).text
+    # Name and size, above the drop zone, so "you can add N more" is
+    # readable against what is already there (20b, section 2).
+    assert "report.har" in html
+    assert "2.0 KB" in html
+    assert "report.har" in html.split('name="files"')[0]
+    # Read-only: the edit dialog offers no delete control.
+    assert f"/attachments/{row.id}/delete" not in html
+
+
+def test_create_fragment_has_no_existing_attachments_list(authed_client: TestClient) -> None:
+    html = authed_client.get(NEW, headers=HX).text
+    assert "Existing files" not in html
+
+
+# --- deleting one attachment -------------------------------------------------------
+
+
+def test_detail_offers_a_delete_per_row(
+    authed_client: TestClient, db_session: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _uploads(tmp_path, monkeypatch)
+    case, row = _case_with_file(
+        authed_client, db_session, "report.har", b"x" * 2048, "application/json"
+    )
+    html = authed_client.get(f"/test-cases/{case.id}").text
+    assert f"/test-cases/{case.id}/attachments/{row.id}/delete" in html
+
+
+def test_confirm_page_shows_the_filename_and_the_warning(
+    authed_client: TestClient, db_session: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _uploads(tmp_path, monkeypatch)
+    case, row = _case_with_file(
+        authed_client, db_session, "report.har", b"x" * 2048, "application/json"
+    )
+    response = authed_client.get(f"/test-cases/{case.id}/attachments/{row.id}/delete")
+    assert response.status_code == 200
+    assert "report.har" in response.text
+    assert "cannot be undone" in response.text.lower()
+    _csrf(response.text)  # the delete form must carry a token
+    # An attachment that is not the case's is a 404, the download's rule.
+    response_b = _post_case(authed_client, db_session)
+    assert response_b.status_code == 200
+    other = next(c for c in db_session.scalars(select(TestCase)).all() if c.id != case.id)
+    foreign = authed_client.get(f"/test-cases/{other.id}/attachments/{row.id}/delete")
+    assert foreign.status_code == 404
+
+
+def test_delete_removes_the_row_and_the_file_and_backs_to_the_detail(
+    authed_client: TestClient, db_session: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    uploads = _uploads(tmp_path, monkeypatch)
+    case, row = _case_with_file(
+        authed_client, db_session, "report.har", b"x" * 2048, "application/json"
+    )
+    token = _csrf(authed_client.get(f"/test-cases/{case.id}/attachments/{row.id}/delete").text)
+    response = authed_client.post(
+        f"/test-cases/{case.id}/attachments/{row.id}/delete", data={"csrf_token": token}
+    )
+    assert response.status_code == 303
+    assert response.headers["location"] == f"/test-cases/{case.id}"
+    assert list(db_session.scalars(select(Attachment))) == []
+    assert not list(uploads.iterdir())
+
+
+def test_deleting_an_attachment_whose_file_is_missing_from_disk_still_removes_the_row(
+    authed_client: TestClient, db_session: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    uploads = _uploads(tmp_path, monkeypatch)
+    case, row = _case_with_file(authed_client, db_session, "gone.log", b"data", "text/plain")
+    (uploads / row.stored_name).unlink()
+    token = _csrf(authed_client.get(f"/test-cases/{case.id}/attachments/{row.id}/delete").text)
+    response = authed_client.post(
+        f"/test-cases/{case.id}/attachments/{row.id}/delete", data={"csrf_token": token}
+    )
+    assert response.status_code == 303
+    assert db_session.get(Attachment, row.id) is None
+
+
+def test_delete_without_csrf_is_a_403_and_the_attachment_survives(
+    authed_client: TestClient, db_session: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    uploads = _uploads(tmp_path, monkeypatch)
+    case, row = _case_with_file(
+        authed_client, db_session, "report.har", b"x" * 2048, "application/json"
+    )
+    response = authed_client.post(f"/test-cases/{case.id}/attachments/{row.id}/delete")
+    assert response.status_code == 403
+    assert db_session.get(Attachment, row.id) is not None
+    assert (uploads / row.stored_name).is_file()
+
+
+def test_deleting_an_attachment_of_another_case_is_a_404_and_it_survives(
+    authed_client: TestClient, db_session: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    uploads = _uploads(tmp_path, monkeypatch)
+    case_a, row_a = _case_with_file(authed_client, db_session, "case-a.log", b"a")
+    response_b = _post_case(authed_client, db_session)
+    assert response_b.status_code == 200
+    case_b = next(c for c in db_session.scalars(select(TestCase)).all() if c.id != case_a.id)
+    token = _csrf(authed_client.get(f"/test-cases/{case_b.id}/delete").text)
+    response = authed_client.post(
+        f"/test-cases/{case_b.id}/attachments/{row_a.id}/delete", data={"csrf_token": token}
+    )
+    assert response.status_code == 404
+    assert db_session.get(Attachment, row_a.id) is not None
+    assert (uploads / row_a.stored_name).is_file()
 
 
 # --- the detail page --------------------------------------------------------------

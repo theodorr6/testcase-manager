@@ -91,6 +91,22 @@
       </div>
       {{ field("Jira key", "jira_key", text_input("jira_key", value=jira_key, placeholder="QA-1234"), error=errors.get("jira_key")) }}
 
+      {#- The case's existing attachments, read-only, above the drop zone
+          (20b, section 2): people need to see what is already there before
+          adding, and it is what makes "you can add N more" make sense.
+          Edit only — the create route passes none, and the section is
+          absent rather than empty. No delete control here: that would sit
+          inside an already-open dialog (20b, section 2). -#}
+      {% if existing_attachments %}
+      <div>
+        <p class="text-sm font-medium text-slate-900">Existing files</p>
+        <ul class="mt-1 space-y-0.5 text-xs text-slate-500">
+          {% for attachment in existing_attachments %}
+          <li class="truncate">{{ attachment.original_filename }} — {{ attachment.size_bytes | human_size }}</li>
+          {% endfor %}
+        </ul>
+      </div>
+      {% endif %}
       {#- Under Jira key, in the right-hand column (20a, section 4). The
           error renders through field() like the other fields. -#}
       {{ field("Files", "files", files_drop_zone("files", "files"), error=errors.get("files")) }}

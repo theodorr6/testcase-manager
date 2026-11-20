@@ -331,6 +331,7 @@ def _form_context(
     heading: str,
     form_attrs: str,
     files_submitted: bool = False,
+    existing_attachments: list[Attachment] | None = None,
 ) -> dict[str, object]:
     """Everything the form partial needs, for create and every re-render path.
 
@@ -340,6 +341,9 @@ def _form_context(
     create and /test-cases/{id} for edit (iteration 19). files_submitted
     tells a re-render that the posted form carried files, which a 400
     silently loses — the browser cannot re-populate a file input (20a, §4).
+    existing_attachments is the edit dialog's read-only list of what is
+    already on the case, above the drop zone (20b, section 2) — create
+    passes nothing.
     """
     return {
         **base_values,
@@ -352,6 +356,9 @@ def _form_context(
         "heading": heading,
         "form_attrs": form_attrs,
         "files_submitted": files_submitted,
+        # Jinja treats None and [] the same in a for-loop; passing None keeps
+        # the create call sites from building an empty list.
+        "existing_attachments": existing_attachments or [],
     }
 
 
@@ -504,6 +511,7 @@ def _render_form(
             heading=heading,
             form_attrs=form_attrs,
             files_submitted=bool(_named_file_parts(form)),
+            existing_attachments=current_case.attachments if current_case else None,
         ),
         user=user,
         status_code=status_code,
@@ -733,39 +741,7 @@ async def create_test_case(
     )
     # Files are written only now: the case row exists and every other field
     # has validated, so a 400 earlier left nothing on disk (20a, section 4).
-    # No extension allow-list on purpose: the download route is what makes
-    # the file type not matter, and a list would block the .har or .apk
-    # someone legitimately needs (20a, section 4).
-    written: list[str] = []
-    try:
-        for upload in uploads:
-            stored_name = attachments_service.store(upload.payload)
-            written.append(stored_name)
-            db.add(
-                Attachment(
-                    test_case_id=case.id,
-                    stored_name=stored_name,
-                    # The sanitized name; the raw submitted one is display
-                    # data and stopped at the form model.
-                    original_filename=upload.filename,
-                    size_bytes=upload.size,
-                    content_type=upload.content_type,
-                    uploaded_by_id=user.id,
-                )
-            )
-        db.commit()
-    except Exception:
-        # Whatever was written goes back to where it came from: a failure
-        # that leaves files on disk is a slow leak (20a, section 4).
-        for stored_name in written:
-            attachments_service.delete(stored_name)
-        db.rollback()
-        # The log line carries no filenames: the stored names are hex, and a
-        # raw submitted name in a log is log injection (20a, section 2).
-        log.exception("storing the uploaded files of a new test case failed")
-        raise HTTPException(
-            status_code=500, detail="The uploaded files could not be stored."
-        ) from None
+    _store_uploads(db, case, uploads, user)
     # HX-Redirect, not HX-Refresh: creating a folder should leave you where
     # you were, creating a case should take you to it (DECISIONS.md
     # 2026-11-11). The redirect is the whole answer, so the body is empty.
@@ -791,14 +767,46 @@ async def _validated_uploads(
     form_action: str,
     heading: str,
     form_attrs: str,
+    existing_count: int = 0,
+    current_case: TestCase | None = None,
 ) -> list[_StoredUpload] | Response:
     """The posted files, read with the streaming caps and validated.
 
     A 400/413 re-render on the way out, or the files ready to store. Called
     only after the case's other fields have validated (20a, section 4), so
     nothing here writes before it may.
+
+    The count cap is per CASE, not per request (20b, section 1): update
+    passes how many attachments the case already has, and the check runs
+    BEFORE anything is read, so an over-cap submission writes no files.
+    The message names both numbers — "too many files" in front of an
+    empty-looking drop zone would be baffling. Create (existing_count 0)
+    keeps the model's own cap and message; the check below only fires for
+    a case that already holds files.
     """
     uploads = _named_file_parts(form)
+    if (
+        existing_count > 0
+        and existing_count + len(uploads) > attachments_service.MAX_FILES_PER_CASE
+    ):
+        remaining = attachments_service.MAX_FILES_PER_CASE - existing_count
+        return _render_form(
+            request,
+            db,
+            form,
+            user,
+            errors={
+                "files": (
+                    f"This case already has {existing_count} files; "
+                    f"you can add {remaining} more."
+                )
+            },
+            form_action=form_action,
+            heading=heading,
+            current_case=current_case,
+            form_attrs=form_attrs,
+            status_code=400,
+        )
     read: list[tuple[UploadFile, int, bytes | None]] = []
     total_bytes = 0
     for upload in uploads:
@@ -828,6 +836,7 @@ async def _validated_uploads(
             errors=field_errors(exc),
             form_action=form_action,
             heading=heading,
+            current_case=current_case,
             form_attrs=form_attrs,
             status_code=400,
         )
@@ -845,6 +854,46 @@ async def _validated_uploads(
         for meta, (upload, size, payload) in zip(upload_form.files, read, strict=True)
         if payload is not None
     ]
+
+
+def _store_uploads(db: Session, case: TestCase, uploads: list[_StoredUpload], user: User) -> None:
+    """Write the cleared files to disk and their rows to the database.
+
+    Shared by create and update (20b): the case row must already exist and
+    every other field have validated, so a 400 earlier left nothing on disk
+    (20a, section 4). No extension allow-list on purpose: the download
+    route is what makes the file type not matter (20a, section 4).
+    """
+    written: list[str] = []
+    try:
+        for upload in uploads:
+            stored_name = attachments_service.store(upload.payload)
+            written.append(stored_name)
+            db.add(
+                Attachment(
+                    test_case_id=case.id,
+                    stored_name=stored_name,
+                    # The sanitized name; the raw submitted one is display
+                    # data and stopped at the form model.
+                    original_filename=upload.filename,
+                    size_bytes=upload.size,
+                    content_type=upload.content_type,
+                    uploaded_by_id=user.id,
+                )
+            )
+        db.commit()
+    except Exception:
+        # Whatever was written goes back to where it came from: a failure
+        # that leaves files on disk is a slow leak (20a, section 4).
+        for stored_name in written:
+            attachments_service.delete(stored_name)
+        db.rollback()
+        # The log line carries no filenames: the stored names are hex, and a
+        # raw submitted name in a log is log injection (20a, section 2).
+        log.exception("storing the uploaded files of a test case failed")
+        raise HTTPException(
+            status_code=500, detail="The uploaded files could not be stored."
+        ) from None
 
 
 @router.get("/test-cases/step-row", response_class=HTMLResponse)
@@ -1002,6 +1051,9 @@ async def edit_test_case(
         form_action=f"/test-cases/{case_id}",
         heading=f"Edit TC-{case_id}",
         form_attrs=_case_dialog_attrs(f"/test-cases/{case_id}"),
+        # The read-only list above the drop zone (20b, section 2); get()
+        # eager-loads attachments, so this is not a per-row query.
+        existing_attachments=case.attachments,
     )
     return render(request, "test_cases/_form.html", context, user=user)
 
@@ -1015,10 +1067,11 @@ async def update_test_case(
     _csrf: None = Depends(require_csrf),
 ) -> Response:
     case = _require_case(db, case_id)
+    form = await request.form()
     result = _process_submission(
         request,
         db,
-        await request.form(),
+        form,
         user=user,
         form_action=f"/test-cases/{case_id}",
         heading=f"Edit TC-{case_id}",
@@ -1027,6 +1080,25 @@ async def update_test_case(
     )
     if isinstance(result, Response):
         return result
+    # The files ride the update the way they ride the create (20b, section 1):
+    # same caps, same streaming read, same cleanup. Before 20b this route
+    # never looked at the parts — the dialog already rendered the drop zone
+    # (the shared partial, since 19), so a file chosen while editing was
+    # accepted by the UI and silently thrown away. existing_count makes the
+    # cap per case, not per request: a case with 8 may receive 2 more.
+    uploads = await _validated_uploads(
+        form,
+        request,
+        db,
+        user,
+        form_action=f"/test-cases/{case_id}",
+        heading=f"Edit TC-{case_id}",
+        form_attrs=_case_dialog_attrs(f"/test-cases/{case_id}"),
+        existing_count=len(case.attachments),
+        current_case=case,
+    )
+    if isinstance(uploads, Response):
+        return uploads
     update(
         db,
         case,
@@ -1041,6 +1113,10 @@ async def update_test_case(
         steps=result.steps,
         editor=user,
     )
+    # Uploading on update ADDS; it never replaces (20b, sections 1 and 3).
+    # The case row exists and every field validated, so a 400 earlier left
+    # nothing on disk — the same rule as create (20a, section 4).
+    _store_uploads(db, case, uploads, user)
     # HX-Refresh, not the HX-Redirect that create uses: you are already on
     # the case's detail page and want it to show the new values, not be sent
     # somewhere (the create comment is the other half of this pair). The
@@ -1097,6 +1173,66 @@ async def download_attachment(
         media_type="application/octet-stream",
         headers={"Content-Disposition": disposition},
     )
+
+
+def _require_attachment(db: Session, case_id: int, attachment_id: int) -> Attachment:
+    """An attachment that belongs to that case, or a 404.
+
+    The same rule as the download, for the same reason: an id that belongs
+    elsewhere must not be confirmed as existing (20a, section 5).
+    """
+    attachment = db.scalar(
+        select(Attachment).where(
+            Attachment.id == attachment_id,
+            Attachment.test_case_id == case_id,
+        )
+    )
+    if attachment is None:
+        raise HTTPException(status_code=404, detail="Attachment not found")
+    return attachment
+
+
+@router.get("/test-cases/{case_id}/attachments/{attachment_id}/delete", response_class=HTMLResponse)
+async def confirm_attachment_delete(
+    request: Request,
+    case_id: int,
+    attachment_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_login),
+) -> HTMLResponse:
+    """The delete confirmation — one deliberate click, not two accidental
+    ones (20b, section 2): the folder-delete pattern, reusing the test case
+    confirm_delete shape. The detail page is a page, not a dialog, so the
+    confirmation is a page rather than a second dialog inside one.
+    """
+    case = _require_case(db, case_id)
+    attachment = _require_attachment(db, case_id, attachment_id)
+    return render(
+        request,
+        "test_cases/attachment_delete.html",
+        {"case": case, "attachment": attachment},
+        user=user,
+    )
+
+
+@router.post("/test-cases/{case_id}/attachments/{attachment_id}/delete")
+async def delete_attachment(
+    case_id: int,
+    attachment_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_login),
+    _csrf: None = Depends(require_csrf),
+) -> RedirectResponse:
+    """Remove one attachment: the row, then the file (spec.md §7, 20b)."""
+    attachment = _require_attachment(db, case_id, attachment_id)
+    stored_name = attachment.stored_name
+    db.delete(attachment)
+    # Commit the row deletion FIRST, then unlink — the 20a ordering: a
+    # leftover file is cheap to find and delete, a missing one is not
+    # recoverable (20a, §3).
+    db.commit()
+    attachments_service.delete(stored_name)
+    return RedirectResponse(url=f"/test-cases/{case_id}", status_code=303)
 
 
 @router.get("/test-cases/{case_id}/delete", response_class=HTMLResponse)

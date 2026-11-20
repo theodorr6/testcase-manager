@@ -93,7 +93,7 @@
   <h2 class="text-sm font-semibold text-slate-900">Files</h2>
   {% if case.attachments %}
   <div class="mt-2">
-    {% call table(["Filename", "Size", "Uploaded by", "Uploaded on"]) %}
+    {% call table(["Filename", "Size", "Uploaded by", "Uploaded on", ""]) %}
     {% for attachment in case.attachments %}
     <tr>
       {#- The filename is user-supplied: Jinja escapes it, and nothing in
@@ -105,6 +105,10 @@
       <td class="px-4 py-2">{{ attachment.size_bytes | human_size }}</td>
       <td class="px-4 py-2">{{ attachment.uploaded_by.username }}</td>
       <td class="px-4 py-2">{{ attachment.uploaded_at.strftime("%d %b %Y, %H:%M") }} UTC</td>
+      {#- Delete goes to a confirmation page, not straight to the route
+          (20b, section 2): one deliberate click, the folder-delete pattern.
+          Detail page only — the edit dialog lists the files read-only. -#}
+      <td class="px-4 py-2 text-right">{{ link_button("Delete", href="/test-cases/" ~ case.id ~ "/attachments/" ~ attachment.id ~ "/delete", variant="destructive") }}</td>
     </tr>
     {% endfor %}
     {% endcall %}

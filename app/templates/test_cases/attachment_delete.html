@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% from "components/buttons.html" import button, link_button, nav_link %}
+
+{% block title %}Delete {{ attachment.original_filename }} — Test Case Manager{% endblock %}
+
+{% block nav %}
+{{ nav_link("Test cases", href="/test-cases", active=True) }}
+{% endblock %}
+
+{% block content %}
+{#- A real confirmation page, the confirm_delete shape (20b, section 2):
+    delete needs its own step — a one-click destroy inside the detail page's
+    table is a mis-click away from losing a file. The filename and the
+    warning are what the one deliberate click is about. -#}
+<div class="mt-4 max-w-xl rounded-lg border border-slate-200 bg-white p-4">
+  <h1 class="text-lg font-semibold text-slate-900">Delete this file?</h1>
+  <p class="mt-2 text-sm text-slate-700">
+    <strong>{{ attachment.original_filename }}</strong>
+    ({{ attachment.size_bytes | human_size }})
+    · TC-{{ case.id }} — {{ case.name }}
+  </p>
+  <p class="mt-1 text-sm text-rose-600">This cannot be undone. The file is deleted for good.</p>
+  <form method="post" action="/test-cases/{{ case.id }}/attachments/{{ attachment.id }}/delete" class="mt-4">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="flex items-center gap-2">
+      {{ button("Delete file", variant="destructive") }}
+      {{ link_button("Cancel", href="/test-cases/" ~ case.id) }}
+    </div>
+  </form>
+</div>
+{% endblock %}
