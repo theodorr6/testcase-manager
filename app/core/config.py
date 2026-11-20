@@ -17,6 +17,11 @@ class Settings(BaseSettings):
     # both directions — true on a laptop makes login bounce back to /login,
     # false on the server puts the session cookie in clear text.
     SECURE_COOKIES: bool
+    # Where attachment files live on disk (spec.md §4). Required, no default,
+    # like SECURE_COOKIES: a wrong guess writes user data somewhere nobody
+    # will think to back up. Dev uses ./uploads (git-ignored); the container
+    # uses /data/uploads, inside the existing tcm_data volume.
+    UPLOAD_DIR: str
     # The /_design component gallery. Defaults hidden: forgetting it hides a
     # developer page, which costs nothing; a default of True would publish one.
     SHOW_DESIGN_GALLERY: bool = False

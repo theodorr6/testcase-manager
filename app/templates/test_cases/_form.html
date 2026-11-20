@@ -9,11 +9,15 @@
     dialog's HTMX wiring and differs per trigger: the post URL is
     /test-cases for create and /test-cases/{id} for edit. -#}
 {% from "components/buttons.html" import button %}
-{% from "components/forms.html" import checkbox, field, select, text_input, textarea %}
+{% from "components/forms.html" import checkbox, field, files_drop_zone, select, text_input, textarea %}
 
 {#- |safe: form_attrs is the route's own constant (CASE_DIALOG_FORM_ATTRS),
-    never user input — auto-escaping would turn its quotes into &#34;. -#}
-<form method="post" action="{{ form_action }}" {{ form_attrs | safe }}>
+    never user input — auto-escaping would turn its quotes into &#34. -#}
+{#- multipart: the files ride along with this POST (20a, section 4) — no
+    staging area, no orphans to reap. HTMX sends the encoding as-is. The
+    field-less urlencoded fallback (row actions, no files) still parses: a
+    multipart body with no file parts behaves like the plain form. -#}
+<form method="post" action="{{ form_action }}" enctype="multipart/form-data" {{ form_attrs | safe }}>
   {#- First child on purpose: a browser's implicit submission (Enter) sends
       the first submit button in DOM order, and that must always be Save,
       never Add step or Remove (iteration 5b, carry-over a). -#}
@@ -86,6 +90,17 @@
         {{ checkbox("is_automated", "Covered by an automated test", checked=is_automated) }}
       </div>
       {{ field("Jira key", "jira_key", text_input("jira_key", value=jira_key, placeholder="QA-1234"), error=errors.get("jira_key")) }}
+
+      {#- Under Jira key, in the right-hand column (20a, section 4). The
+          error renders through field() like the other fields. -#}
+      {{ field("Files", "files", files_drop_zone("files", "files"), error=errors.get("files")) }}
+      {% if errors and files_submitted %}
+      {#- A browser cannot re-populate a file input: after a 400 the chosen
+          files are gone and the user must pick them again (20a, section 4).
+          The note also shows when the files were fine but another field
+          failed, which is the easy way to lose them silently. -#}
+      <p class="text-xs text-rose-600">Please re-select your files.</p>
+      {% endif %}
     </div>
   </div>
 

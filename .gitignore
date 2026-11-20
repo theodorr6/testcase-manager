@@ -6,6 +6,9 @@ prompts/
 # Secrets and local data
 .env
 *.db
+# Uploaded attachment files (UPLOAD_DIR); the container's /data/uploads is
+# a named volume, never in the image or the repo.
+uploads/
 *.db-journal
 *.db-wal
 *.db-shm

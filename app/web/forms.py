@@ -7,10 +7,12 @@ stay in the route too.
 """
 
 import re
+import unicodedata
 
 from pydantic import BaseModel, ValidationError, ValidationInfo, field_validator
 
 from app.core.security import validate_password
+from app.services.attachments import MAX_FILE_BYTES, MAX_FILES_PER_CASE
 
 
 class TestCaseForm(BaseModel):
@@ -191,6 +193,86 @@ class TestCaseTypeForm(BaseModel):
     @classmethod
     def _name(cls, value: str) -> str:
         return _managed_list_name(value)
+
+
+def _sanitize_filename(value: str) -> str:
+    """What a submitted filename is stored as, for display and download.
+
+    Strips control characters (Cc) and format characters (Cf): Cf includes
+    the Unicode bidirectional overrides U+202A–U+202E and U+2066–U+2069, and
+    those are the one filename problem output encoding does not solve —
+    `invoice<U+202E>gnp.exe` renders to a reader as `invoiceexe.png`, and our
+    downloads carry the original name (20a, section 2). A newline in one is
+    log injection if it ever reaches a log.
+
+    Then caps at 255 characters: a 4000-character name is valid input, and
+    it would bloat both the row and every Content-Disposition header built
+    from it. The column is str(255) (spec.md §6).
+    """
+    stripped = "".join(ch for ch in value if unicodedata.category(ch)[0] != "C")
+    return stripped[:255]
+
+
+class _AttachmentFile(BaseModel):
+    """One uploaded file, from (filename, size) metadata — see the class
+    docstring on AttachmentUploadForm for why this is not an UploadFile."""
+
+    filename: str
+    size: int
+
+    @field_validator("filename")
+    @classmethod
+    def _filename(cls, value: str) -> str:
+        return _sanitize_filename(value)
+
+    @field_validator("size")
+    @classmethod
+    def _size(cls, value: int) -> int:
+        # A named file of zero bytes is a mistake worth reporting, not
+        # storing (20a, section 4).
+        # Ready-to-show, starting uppercase: field_errors() passes such
+        # messages through untouched, whereas a lowercase one would be
+        # capitalised and "MB" would come back as "mb".
+        if value <= 0:
+            raise ValueError("Each attachment must be a non-empty file.")
+        if value > MAX_FILE_BYTES:
+            raise ValueError(
+                f"Each attachment must be {MAX_FILE_BYTES // (1024 * 1024)} MB or smaller."
+            )
+        return value
+
+
+class AttachmentUploadForm(BaseModel):
+    """The files that ride along with the test case create POST (20a, §4).
+
+    Built from (filename, size) pairs, NOT from UploadFile objects: this
+    module stays framework-free like services/ (spec.md §10), and a Pydantic
+    model that imports FastAPI is the beginning of that rule eroding.
+
+    This model exists for consistency and legible errors — it is NOT what
+    makes uploads safe. `../../etc/passwd` is a valid string and a validator
+    would pass it. What makes uploads safe is the generated extensionless
+    stored name, the percent-encoded header and the forced download (20a,
+    sections 2 and 5).
+
+    Two rules stay out of the model on purpose, because the next reader will
+    reasonably ask:
+    - The Content-Length ceiling runs in middleware, BEFORE the body is
+      read; a model only sees data that has already been read, so a
+      validator here would be a check that runs too late to matter.
+    - Empty-filename parts are skipped before the model sees anything: that
+      is the browser's way of saying "no file chosen" for an untouched file
+      input, not input to reject.
+    """
+
+    files: list[_AttachmentFile]
+
+    @field_validator("files")
+    @classmethod
+    def _at_most_the_count_cap(cls, files: list[_AttachmentFile]) -> list[_AttachmentFile]:
+        if len(files) > MAX_FILES_PER_CASE:
+            raise ValueError(f"At most {MAX_FILES_PER_CASE} attachments per test case.")
+        return files
 
 
 class FolderForm(BaseModel):

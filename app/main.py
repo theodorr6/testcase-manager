@@ -1,6 +1,7 @@
 """Application entry point: factory, logging setup and public routes."""
 
 import logging
+import re
 import sys
 from collections.abc import Awaitable, Callable
 from pathlib import Path
@@ -15,6 +16,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from starlette.types import Message, Receive, Scope, Send
 
 from app.core.config import get_settings
+from app.services import attachments as attachments_service
 from app.web.routes import admin, auth, design, folders, test_cases
 from app.web.templates import render
 
@@ -61,6 +63,63 @@ class SecurityHeadersMiddleware:
         await self.app(scope, receive, send_with_headers)
 
 
+# The two routes that carry file uploads as multipart (20a; the edit POST
+# gains files in 20b, which is why it is already named).
+_UPLOAD_POST_PATHS = re.compile(r"^/test-cases(?:/\d+)?$")
+
+
+class UploadSizeMiddleware:
+    """413 for upload bodies over the ceiling, before anything reads them.
+
+    This must be MIDDLEWARE, not a check in the handler and not a dependency:
+    POST /test-cases takes Depends(require_csrf), which calls
+    `await request.form()`; dependencies resolve before the handler runs, so
+    by the time handler code executes Starlette has already parsed and
+    spooled the whole multipart body. A two-gigabyte POST would be read in
+    full before anything rejected it. Dependency ordering could be made to
+    work and would break the first time someone reorders a signature;
+    middleware runs before all of it, for every route (20a, section 4).
+
+    A chunked request carries no Content-Length, so the ceiling cannot apply
+    to it: the route enforces a cumulative byte cap while streaming and
+    aborts when it is passed — the per-file cap alone does not bound ten
+    files (20a, section 4).
+    """
+
+    def __init__(self, app: Callable[[Scope, Receive, Send], Awaitable[None]]) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http" or scope["method"] != "POST":
+            await self.app(scope, receive, send)
+            return
+        if not _UPLOAD_POST_PATHS.match(scope["path"]):
+            await self.app(scope, receive, send)
+            return
+        length = _content_length(scope)
+        if length is not None and length > attachments_service.UPLOAD_BODY_CEILING:
+            # The body is deliberately never read: that is the point of
+            # doing this before the form is parsed.
+            await Response(
+                status_code=413,
+                content="The uploaded files are too large (10 files, 10 MB each).",
+                media_type="text/plain",
+            )(scope, receive, send)
+            return
+        await self.app(scope, receive, send)
+
+
+def _content_length(scope: Scope) -> int | None:
+    """The Content-Length header as an int, or None when absent or broken."""
+    for name, value in scope["headers"]:
+        if name == b"content-length":
+            try:
+                return int(value)
+            except ValueError:
+                return None
+    return None
+
+
 def create_app() -> FastAPI:
     """Build the FastAPI application."""
     app = FastAPI(title="Test Case Manager")
@@ -75,6 +134,9 @@ def create_app() -> FastAPI:
         max_age=SESSION_MAX_AGE_SECONDS,
     )
     app.add_middleware(SecurityHeadersMiddleware)
+    # Last added, outermost: it must run before the session, before the
+    # router, and before any dependency could parse the body.
+    app.add_middleware(UploadSizeMiddleware)
 
     async def http_exception(request: Request, exc: StarletteHTTPException) -> Response:
         # 404 and 403 get the styled page (9a §4); every other HTTP exception

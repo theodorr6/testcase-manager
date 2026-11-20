@@ -5,7 +5,8 @@
 # to be on someone's laptop.
 #
 # The runtime stage runs as a non-root user (tcm) that owns /srv/app (read
-# only in practice), /data (the database) and /backups, and nothing else.
+# only in practice), /data (the database and the attachment files under
+# /data/uploads) and /backups, and nothing else.
 
 FROM python:3.11-slim AS build
 # uv binary from the official image rather than pip-installing it. The tag is
@@ -63,7 +64,10 @@ COPY app/ ./app/
 COPY --from=build /build/app/static/css/app.css ./app/static/css/app.css
 COPY docker-entrypoint.sh scripts/backup.sh /scripts/
 RUN chmod +x /scripts/docker-entrypoint.sh /scripts/backup.sh \
-    && mkdir -p /data /backups \
+    # /data/uploads is inside the existing tcm_data volume, so there is no
+    # new volume to declare; it just has to exist and be writable by uid
+    # 10001 (the chown below covers it). 20a.
+    && mkdir -p /data/uploads /backups \
     && chown -R tcm:tcm /data /backups
 USER tcm
 EXPOSE 8000

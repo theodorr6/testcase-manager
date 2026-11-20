@@ -89,6 +89,33 @@
   {% endif %}
 </div>
 
+<div class="mt-4">
+  <h2 class="text-sm font-semibold text-slate-900">Files</h2>
+  {% if case.attachments %}
+  <div class="mt-2">
+    {% call table(["Filename", "Size", "Uploaded by", "Uploaded on"]) %}
+    {% for attachment in case.attachments %}
+    <tr>
+      {#- The filename is user-supplied: Jinja escapes it, and nothing in
+          this section is |safe (20a, section 8). A row whose file is
+          missing from disk must still render — the database and the disk
+          can disagree after a restore, and a broken page is worse than a
+          dead link. -#}
+      <td class="px-4 py-2">{{ link(attachment.original_filename, "/test-cases/" ~ case.id ~ "/attachments/" ~ attachment.id) }}</td>
+      <td class="px-4 py-2">{{ attachment.size_bytes | human_size }}</td>
+      <td class="px-4 py-2">{{ attachment.uploaded_by.username }}</td>
+      <td class="px-4 py-2">{{ attachment.uploaded_at.strftime("%d %b %Y, %H:%M") }} UTC</td>
+    </tr>
+    {% endfor %}
+    {% endcall %}
+  </div>
+  {% else %}
+  <div class="mt-2">
+    {{ empty_state("No files attached.") }}
+  </div>
+  {% endif %}
+</div>
+
 <p class="mt-4 text-xs text-slate-500">
   {#- SQLite hands these back naive; they are UTC (progress.md, Known issues). -#}
   Created by {{ case.author.username }} on {{ case.created_at.strftime("%d %b %Y, %H:%M") }} UTC

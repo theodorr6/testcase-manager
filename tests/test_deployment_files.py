@@ -81,4 +81,9 @@ def test_backup_script_uses_sqlite_backup_not_cp() -> None:
     # .backup takes a consistent snapshot of a live WAL-mode database;
     # a cp of the file may capture a mid-write state that will not restore.
     assert ".backup" in commands
-    assert not re.search(r"\bcp\b", commands), "the backup must use sqlite3 .backup, not cp"
+    # 20a: a cp of the flat /data/uploads directory is legitimate — files on
+    # disk have no mid-write state. The rule that stays is that no cp ever
+    # touches the database file or its snapshots.
+    for line in commands.splitlines():
+        if re.search(r"\bcp\b", line):
+            assert "DB_FILE" not in line and "tcm-backup" not in line

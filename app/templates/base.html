@@ -23,8 +23,32 @@
         handlers). -#}
     <script>
       function caseFormState(f) {
-        return JSON.stringify([...new FormData(f).entries()].filter(([, v]) => v.trim() !== ""));
+        // Keep an entry when it is a non-blank string OR when it is not a
+        // string at all: a file input's FormData value is a File, and the
+        // old v.trim() threw the moment a file was chosen, which disabled
+        // the Escape guard entirely (20a, section 7). A chosen file is
+        // unsaved work — picking three files and pressing Escape must warn.
+        return JSON.stringify([...new FormData(f).entries()].filter(([, v]) => typeof v !== "string" || v.trim() !== ""));
       }
+
+      // The names of the files chosen in the case form's drop zone, listed
+      // below it — an enhancement only: the upload works without it (20a,
+      // section 6). The form arrives in #case-dialog after page load, so the
+      // listener is by delegation: a load-time querySelector would find no
+      // input yet. textContent, never innerHTML: the names are user-supplied
+      // (20a, section 8).
+      document.addEventListener("change", (event) => {
+        const input = event.target;
+        if (!(input instanceof HTMLInputElement) || input.name !== "files") return;
+        const list = input.closest("form")?.querySelector("[data-chosen-files]");
+        if (!list) return;
+        const items = [...input.files].map((file) => {
+          const li = document.createElement("li");
+          li.textContent = file.name;
+          return li;
+        });
+        list.replaceChildren(...items);
+      });
     </script>
   </head>
   <body class="bg-slate-50 font-sans text-sm text-slate-700">

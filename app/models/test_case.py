@@ -6,6 +6,7 @@ from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, Uni
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
+from app.models.attachment import Attachment
 from app.models.folder import Folder
 from app.models.team import Team
 from app.models.test_case_type import TestCaseType
@@ -53,6 +54,14 @@ class TestCase(Base):
     steps: Mapped[list["TestStep"]] = relationship(
         back_populates="test_case",
         order_by="TestStep.position",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
+    # passive_deletes like steps: the database's ON DELETE CASCADE removes
+    # the rows; the FILES are the storage service's job (spec.md §6).
+    attachments: Mapped[list[Attachment]] = relationship(
+        back_populates="test_case",
+        order_by="Attachment.uploaded_at",
         cascade="all, delete-orphan",
         passive_deletes=True,
     )

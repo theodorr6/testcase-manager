@@ -2,31 +2,39 @@
 
 import csv
 import io
+import logging
 from dataclasses import dataclass
 from datetime import date
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, RedirectResponse
 from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
-from starlette.datastructures import FormData, QueryParams
+
+# UploadFile from starlette, NOT fastapi: request.form() produces Starlette
+# instances, and in this FastAPI version the two are distinct classes — an
+# isinstance against the fastapi one would silently filter out every file.
+from starlette.datastructures import FormData, QueryParams, UploadFile
 
 from app.core.config import get_settings
 from app.db.session import get_db
+from app.models.attachment import Attachment
 from app.models.folder import Folder
 from app.models.team import Team
 from app.models.test_case import TestCase, TestStep
 from app.models.test_case_type import TestCaseType
 from app.models.user import User
+from app.services import attachments as attachments_service
 from app.services import folders as folders_service
 from app.services.test_cases import create, delete, get, search, update
 from app.web.deps import require_csrf, require_login
-from app.web.forms import TestCaseForm, field_errors
+from app.web.forms import AttachmentUploadForm, TestCaseForm, field_errors
 from app.web.templates import render, templates
 
 router = APIRouter()
+log = logging.getLogger(__name__)
 
 
 def _active_types(db: Session) -> list[tuple[int, str]]:
@@ -206,6 +214,44 @@ def _folder_options(
     return options
 
 
+def _named_file_parts(form: FormData) -> list[UploadFile]:
+    """The posted file parts that carry a filename.
+
+    Parts with an empty filename are what a browser sends for an untouched
+    file input — they are skipped silently, not an error, and they are
+    filtered out before AttachmentUploadForm sees anything (20a, section 4).
+    """
+    return [
+        part
+        for part in form.getlist("files")
+        if isinstance(part, UploadFile) and part.filename
+    ]
+
+
+# 1 MB chunks: small enough that a request over a cap is aborted soon, not
+# after the whole file is in memory (20a, section 4).
+_UPLOAD_CHUNK_SIZE = 1024 * 1024
+
+
+async def _read_upload_bounded(upload: UploadFile) -> tuple[int, bytes | None]:
+    """An upload's bytes, read in chunks with a running count.
+
+    The count feeds AttachmentUploadForm — the per-file cap is the model's
+    rule, so the model, not an if here, is what reports it. Reading stops
+    the moment the count passes the cap: a file is checked while streaming,
+    not read in full and measured after (20a, section 4). The bytes are
+    None from that point on and will never be stored.
+    """
+    chunks: list[bytes] = []
+    total = 0
+    while chunk := await upload.read(_UPLOAD_CHUNK_SIZE):
+        total += len(chunk)
+        if total > attachments_service.MAX_FILE_BYTES:
+            return total, None
+        chunks.append(chunk)
+    return total, b"".join(chunks)
+
+
 def _pair_steps(form: FormData) -> list[tuple[str, str]]:
     """Pair step_action / step_expected_result by position.
 
@@ -284,13 +330,16 @@ def _form_context(
     form_action: str,
     heading: str,
     form_attrs: str,
+    files_submitted: bool = False,
 ) -> dict[str, object]:
     """Everything the form partial needs, for create and every re-render path.
 
     form_action / heading are what one template serves for both New and Edit
     without forking (iteration 6, section 3). form_attrs is the dialog's
     HTMX wiring, and differs per trigger: the post URL is /test-cases for
-    create and /test-cases/{id} for edit (iteration 19).
+    create and /test-cases/{id} for edit (iteration 19). files_submitted
+    tells a re-render that the posted form carried files, which a 400
+    silently loses — the browser cannot re-populate a file input (20a, §4).
     """
     return {
         **base_values,
@@ -302,6 +351,7 @@ def _form_context(
         "form_action": form_action,
         "heading": heading,
         "form_attrs": form_attrs,
+        "files_submitted": files_submitted,
     }
 
 
@@ -381,54 +431,83 @@ def _process_submission(
     Both paths answer with the bare partial, so #case-dialog swaps it in
     place (iteration 19: create and edit are the same dialog).
     """
-    template = "test_cases/_form.html"
+    base_values, rows = _parse_form(form)
+    row_action_rows = _rows_after_row_action(form.get("action"), rows)
+    if row_action_rows is not None:
+        return _render_form(
+            request,
+            db,
+            form,
+            user,
+            errors={},
+            steps=row_action_rows,
+            form_action=form_action,
+            heading=heading,
+            form_attrs=form_attrs,
+        )
+    case_form, form_errors = _validate_submission(db, base_values, rows, current_case)
+    # form_errors alone does not imply case_form is None: the database-checked
+    # errors (deactivated type/team) arrive with an otherwise valid form.
+    if case_form is None or form_errors:
+        return _render_form(
+            request,
+            db,
+            form,
+            user,
+            errors=form_errors,
+            form_action=form_action,
+            heading=heading,
+            current_case=current_case,
+            form_attrs=form_attrs,
+            status_code=400,
+        )
+    return case_form
+
+
+def _render_form(
+    request: Request,
+    db: Session,
+    form: FormData,
+    user: User,
+    *,
+    errors: dict[str, str],
+    steps: list[tuple[str, str]] | None = None,
+    form_action: str,
+    heading: str,
+    current_case: TestCase | None = None,
+    form_attrs: str,
+    status_code: int = 200,
+) -> HTMLResponse:
+    """The form partial re-rendered with the given errors.
+
+    Every re-render path goes through it — the row-action re-render, a
+    failed field validation, and a failed file validation (20a, section 4)
+    — so a 400 that reaches any of them looks the same.
+    """
     # Re-renders need the same options as the initial edit GET, so a failed
     # save on an edit keeps the case's inactive team/type selectable too.
     types, teams = _form_options(db, current_case)
     base_values, rows = _parse_form(form)
     # Folder options follow the submitted team, not the old one: an add-step
     # re-render after a team change must not offer the old team's folders.
-    folders = _folder_options(db, base_values["team_id"], current_case)
-    row_action_rows = _rows_after_row_action(form.get("action"), rows)
-    if row_action_rows is not None:
-        return render(
-            request,
-            template,
-            _form_context(
-                base_values=base_values,
-                steps=row_action_rows,
-                errors={},
-                types=types,
-                teams=teams,
-                folders=folders,
-                form_action=form_action,
-                heading=heading,
-                form_attrs=form_attrs,
-            ),
-            user=user,
-        )
-    case_form, form_errors = _validate_submission(db, base_values, rows, current_case)
-    # form_errors alone does not imply case_form is None: the database-checked
-    # errors (deactivated type/team) arrive with an otherwise valid form.
-    if case_form is None or form_errors:
-        return render(
-            request,
-            template,
-            _form_context(
-                base_values=base_values,
-                steps=rows,
-                errors=form_errors,
-                types=types,
-                teams=teams,
-                folders=folders,
-                form_action=form_action,
-                heading=heading,
-                form_attrs=form_attrs,
-            ),
-            user=user,
-            status_code=400,
-        )
-    return case_form
+    return render(
+        request,
+        "test_cases/_form.html",
+        _form_context(
+            base_values=base_values,
+            steps=steps if steps is not None else rows,
+            errors=errors,
+            types=types,
+            teams=teams,
+            folders=_folder_options(db, base_values["team_id"], current_case),
+            form_action=form_action,
+            heading=heading,
+            form_attrs=form_attrs,
+            files_submitted=bool(_named_file_parts(form)),
+        ),
+        user=user,
+        status_code=status_code,
+    )
 
 
 @router.get("/test-cases", response_class=HTMLResponse)
@@ -616,10 +695,11 @@ async def create_test_case(
     user: User = Depends(require_login),
     _csrf: None = Depends(require_csrf),
 ) -> Response:
+    form = await request.form()
     result = _process_submission(
         request,
         db,
-        await request.form(),
+        form,
         user=user,
         form_action="/test-cases",
         heading="New test case",
@@ -627,6 +707,17 @@ async def create_test_case(
     )
     if isinstance(result, Response):
         return result
+    uploads = await _validated_uploads(
+        form,
+        request,
+        db,
+        user,
+        form_action="/test-cases",
+        heading="New test case",
+        form_attrs=_case_dialog_attrs("/test-cases"),
+    )
+    if isinstance(uploads, Response):
+        return uploads
     case = create(
         db,
         name=result.name,
@@ -640,10 +731,120 @@ async def create_test_case(
         steps=result.steps,
         author=user,
     )
+    # Files are written only now: the case row exists and every other field
+    # has validated, so a 400 earlier left nothing on disk (20a, section 4).
+    # No extension allow-list on purpose: the download route is what makes
+    # the file type not matter, and a list would block the .har or .apk
+    # someone legitimately needs (20a, section 4).
+    written: list[str] = []
+    try:
+        for upload in uploads:
+            stored_name = attachments_service.store(upload.payload)
+            written.append(stored_name)
+            db.add(
+                Attachment(
+                    test_case_id=case.id,
+                    stored_name=stored_name,
+                    # The sanitized name; the raw submitted one is display
+                    # data and stopped at the form model.
+                    original_filename=upload.filename,
+                    size_bytes=upload.size,
+                    content_type=upload.content_type,
+                    uploaded_by_id=user.id,
+                )
+            )
+        db.commit()
+    except Exception:
+        # Whatever was written goes back to where it came from: a failure
+        # that leaves files on disk is a slow leak (20a, section 4).
+        for stored_name in written:
+            attachments_service.delete(stored_name)
+        db.rollback()
+        # The log line carries no filenames: the stored names are hex, and a
+        # raw submitted name in a log is log injection (20a, section 2).
+        log.exception("storing the uploaded files of a new test case failed")
+        raise HTTPException(
+            status_code=500, detail="The uploaded files could not be stored."
+        ) from None
     # HX-Redirect, not HX-Refresh: creating a folder should leave you where
     # you were, creating a case should take you to it (DECISIONS.md
     # 2026-11-11). The redirect is the whole answer, so the body is empty.
     return Response(content="", headers={"HX-Redirect": f"/test-cases/{case.id}"})
+
+
+@dataclass
+class _StoredUpload:
+    """One file cleared for storage: the sanitized metadata plus the bytes."""
+
+    filename: str
+    size: int
+    payload: bytes
+    content_type: str
+
+
+async def _validated_uploads(
+    form: FormData,
+    request: Request,
+    db: Session,
+    user: User,
+    *,
+    form_action: str,
+    heading: str,
+    form_attrs: str,
+) -> list[_StoredUpload] | Response:
+    """The posted files, read with the streaming caps and validated.
+
+    A 400/413 re-render on the way out, or the files ready to store. Called
+    only after the case's other fields have validated (20a, section 4), so
+    nothing here writes before it may.
+    """
+    uploads = _named_file_parts(form)
+    read: list[tuple[UploadFile, int, bytes | None]] = []
+    total_bytes = 0
+    for upload in uploads:
+        size, payload = await _read_upload_bounded(upload)
+        total_bytes += size
+        read.append((upload, size, payload))
+        if total_bytes > attachments_service.MAX_STREAMED_FILE_BYTES:
+            # Cumulative cap for a chunked request that carries no
+            # Content-Length, where the middleware's ceiling cannot apply
+            # (20a, section 4): the per-file cap alone does not bound ten
+            # files.
+            return Response(
+                status_code=413,
+                content="The uploaded files are too large (10 files, 10 MB each).",
+                media_type="text/plain",
+            )
+    try:
+        upload_form = AttachmentUploadForm(
+            files=[{"filename": upload.filename, "size": size} for upload, size, _ in read]
+        )
+    except ValidationError as exc:
+        return _render_form(
+            request,
+            db,
+            form,
+            user,
+            errors=field_errors(exc),
+            form_action=form_action,
+            heading=heading,
+            form_attrs=form_attrs,
+            status_code=400,
+        )
+    return [
+        _StoredUpload(
+            # meta.filename is the sanitized name; the raw submitted one is
+            # display data and stops here.
+            filename=meta.filename,
+            size=size,
+            payload=payload,
+            content_type=(upload.content_type or "application/octet-stream")[:255],
+        )
+        # A file over the cap never gets here: AttachmentUploadForm rejected
+        # it, so the payload exists for every surviving part.
+        for meta, (upload, size, payload) in zip(upload_form.files, read, strict=True)
+        if payload is not None
+    ]
 
 
 @router.get("/test-cases/step-row", response_class=HTMLResponse)
@@ -845,6 +1046,57 @@ async def update_test_case(
     # somewhere (the create comment is the other half of this pair). The
     # refresh is the whole answer, so the body is empty.
     return Response(content="", headers={"HX-Refresh": "true"})
+
+
+@router.get("/test-cases/{case_id}/attachments/{attachment_id}")
+async def download_attachment(
+    case_id: int,
+    attachment_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_login),
+) -> Response:
+    """An attachment as a download (spec.md §7, 20a section 5).
+
+    The security crux of the feature: the file is ALWAYS
+    application/octet-stream and Content-Disposition: attachment, never the
+    stored content_type, never inline. Served inline, an uploaded .html or
+    .svg runs as script on our own origin, with the session cookie in scope
+    — the answer to anyone who later argues for `inline` to preview a
+    screenshot. It is never served from the static mount either: that has no
+    authentication and would serve inline.
+    """
+    attachment = db.scalar(
+        select(Attachment).where(
+            Attachment.id == attachment_id,
+            # 404 rather than a redirect: do not confirm an id exists
+            # elsewhere (20a, section 5).
+            Attachment.test_case_id == case_id,
+        )
+    )
+    if attachment is None:
+        raise HTTPException(status_code=404, detail="Attachment not found")
+    path = attachments_service.resolve(attachment.stored_name)
+    if not path.is_file():
+        # The database and the disk can disagree after a restore; a missing
+        # file is a 404 here, and the detail page still renders its row.
+        raise HTTPException(status_code=404, detail="Attachment not found")
+
+    filename = attachment.original_filename
+    # The header is BUILT, never by interpolating the name into it: a
+    # filename containing a quote or a newline can close the header and
+    # inject others (response splitting) (20a, section 5). filename* is the
+    # RFC 5987 percent-encoded form, with a plain ASCII filename= fallback
+    # sanitised to a safe subset for anything that ignores the encoded form.
+    encoded = quote(filename, safe="")
+    fallback = "".join(
+        ch if ch.isascii() and (ch.isalnum() or ch in "._-") else "_" for ch in filename
+    ) or "download"
+    disposition = f'attachment; filename="{fallback}"; filename*=UTF-8\'\'{encoded}'
+    return Response(
+        content=path.read_bytes(),
+        media_type="application/octet-stream",
+        headers={"Content-Disposition": disposition},
+    )
 
 
 @router.get("/test-cases/{case_id}/delete", response_class=HTMLResponse)

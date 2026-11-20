@@ -19,6 +19,21 @@ TEMPLATE_DIR = Path(__file__).resolve().parents[1] / "templates"
 templates = Jinja2Templates(directory=str(TEMPLATE_DIR))
 
 
+def _human_size(num_bytes: int) -> str:
+    """1234 → "1.2 KB": byte counts in human units for the detail page's
+    Files column (20a, section 8). A filter because templates may format
+    but not compute (spec.md §10)."""
+    size = float(num_bytes)
+    for unit in ("B", "KB", "MB"):
+        if size < 1024 or unit == "MB":
+            return f"{int(size)} B" if unit == "B" else f"{size:.1f} {unit}"
+        size /= 1024
+
+
+# Filters registered on the shared environment, so every template sees them.
+templates.env.filters["human_size"] = _human_size
+
+
 def _session_token(request: Request) -> str:
     """The session's CSRF token, issuing one if the session holds none yet."""
     token = request.session.get("csrf_token")

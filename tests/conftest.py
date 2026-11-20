@@ -19,13 +19,17 @@ from sqlalchemy.orm import Session
 # to a throwaway file here (not per fixture) so that whichever module imports
 # app.db.session first always builds the test engine, never the developer's
 # real database.
-_TEST_DB = Path(tempfile.mkdtemp(prefix="tcm-tests-")) / "tcm.db"
+_TEST_DIR = Path(tempfile.mkdtemp(prefix="tcm-tests-"))
+_TEST_DB = _TEST_DIR / "tcm.db"
 
 os.environ["SECURE_COOKIES"] = "false"
 os.environ["SHOW_DESIGN_GALLERY"] = "true"  # the /_design tests expect the gallery open
 os.environ["SECRET_KEY"] = "test-secret-key-not-for-production"
 os.environ["DATABASE_URL"] = f"sqlite:///{_TEST_DB}"
 os.environ["JIRA_BASE_URL"] = ""
+# Attachment files land in a throwaway directory, never the developer's
+# UPLOAD_DIR (the storage service creates the directory itself).
+os.environ["UPLOAD_DIR"] = str(_TEST_DIR / "uploads")
 
 # Credentials shared by fixtures and auth tests; tests are throwaway, so a
 # known password is the whole point.

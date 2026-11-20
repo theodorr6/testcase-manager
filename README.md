@@ -163,11 +163,15 @@ depends on how the company already handles internal HTTPS.
 
 ### Backups
 
-A backup is the named volume `tcm_data`. The provided script copies the
-database with `sqlite3 .backup` (a consistent snapshot of the live,
-WAL-mode database — not a `cp`, which can capture a mid-write state) and
-keeps the last 7 daily copies. Put this in root's crontab
-(`crontab -e`), once a day at 02:00:
+A backup is the named volume `tcm_data`, which is now two things: the
+database **and** the attachment files under `/data/uploads`. A backup of
+one is a backup of neither — the attachment rows point at files on disk,
+and the files are meaningless without the rows. The provided script takes
+a consistent snapshot of the database with `sqlite3 .backup` (not a `cp`,
+which can capture a mid-write state of the live, WAL-mode database) and
+copies `/data/uploads` alongside it, keeping the last 7 daily copies of
+each. Put this in root's crontab (`crontab -e`), once a day at 02:00 —
+one run produces both halves, so they can never drift apart:
 
 ```cron
 0 2 * * * cd /opt/tcm && docker compose exec -T tcm /scripts/backup.sh >> /var/log/tcm-backup.log 2>&1
@@ -177,10 +181,10 @@ A backup nobody has restored is a hypothesis. Test the restore with a
 throwaway copy, not the live database:
 
 ```bash
-sqlite3 /tmp/restore-test.db ".restore '/backups/tcm-backup-2026-11-06.db'"   # one-line restore
+sqlite3 /tmp/restore-test.db ".restore '/backups/tcm-backup-2026-11-06.db'"   # one-line restore, database
 ```
 
-(Inside the container: `docker compose exec tcm sqlite3 /tmp/restore-test.db ".restore '/backups/tcm-backup-….db'"`. Then `sqlite3 /tmp/restore-test.db '.tables'` should show the five tables and the expected rows. A full restore to the live database is the same command with `/data/tcm.db` on the left, after stopping the container.)
+(Inside the container: `docker compose exec tcm sqlite3 /tmp/restore-test.db ".restore '/backups/tcm-backup-….db'"`. Then `sqlite3 /tmp/restore-test.db '.tables'` should show the seven tables and the expected rows. A full restore to the live database is the same command with `/data/tcm.db` on the left, after stopping the container.) The uploads half is copied back the same way, after stopping the container: `docker compose exec -T tcm sh -c "rm -rf /data/uploads && cp -a /backups/uploads-2026-11-06 /data/uploads"`. A database without its files still renders — a missing file is a dead link, not a broken page — but the team's attachments would be gone, which is exactly the state a paired backup exists to avoid.
 
 ### Deploying a new version
 

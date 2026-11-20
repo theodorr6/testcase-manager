@@ -5,8 +5,10 @@ from collections.abc import Sequence
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
+from app.models.attachment import Attachment
 from app.models.test_case import TestCase, TestStep
 from app.models.user import User
+from app.services import attachments as attachments_service
 
 
 def search(
@@ -132,6 +134,8 @@ def get(db: Session, case_id: int) -> TestCase | None:
             selectinload(TestCase.updated_by),
             selectinload(TestCase.steps),
             selectinload(TestCase.folder),
+            # The detail page's Files section reads the uploader per row.
+            selectinload(TestCase.attachments).selectinload(Attachment.uploaded_by),
         )
         .where(TestCase.id == case_id)
     )
@@ -186,6 +190,15 @@ def update(
 
 
 def delete(db: Session, case: TestCase) -> None:
-    """Delete a test case; its steps go with it (spec.md §6)."""
+    """Delete a test case; its steps and its attachment rows go with it
+    (spec.md §6), and its files leave the disk afterwards.
+
+    Commit the database change FIRST, then unlink — the other order reads as
+    the tidier one. Unlink first and a failed commit leaves rows pointing at
+    files that no longer exist, permanently; a leftover file on disk is
+    cheap to find and delete, a missing one is not recoverable (20a, §3).
+    """
+    stored_names = [attachment.stored_name for attachment in case.attachments]
     db.delete(case)
     db.commit()
+    attachments_service.delete_case_files(stored_names)

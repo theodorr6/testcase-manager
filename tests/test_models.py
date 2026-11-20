@@ -43,7 +43,7 @@ def _make_case(session: Session, name: str = "Log in as admin") -> TestCase:
     return case
 
 
-def test_migration_creates_all_six_tables(db_engine: Engine) -> None:
+def test_migration_creates_all_seven_tables(db_engine: Engine) -> None:
     tables = set(inspect(db_engine).get_table_names()) - {"alembic_version"}
     assert tables == {
         "users",
@@ -52,6 +52,7 @@ def test_migration_creates_all_six_tables(db_engine: Engine) -> None:
         "test_cases",
         "test_steps",
         "folders",
+        "attachments",
     }
 
 
