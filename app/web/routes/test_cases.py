@@ -228,30 +228,6 @@ def _named_file_parts(form: FormData) -> list[UploadFile]:
     ]
 
 
-# 1 MB chunks: small enough that a request over a cap is aborted soon, not
-# after the whole file is in memory (20a, section 4).
-_UPLOAD_CHUNK_SIZE = 1024 * 1024
-
-
-async def _read_upload_bounded(upload: UploadFile) -> tuple[int, bytes | None]:
-    """An upload's bytes, read in chunks with a running count.
-
-    The count feeds AttachmentUploadForm — the per-file cap is the model's
-    rule, so the model, not an if here, is what reports it. Reading stops
-    the moment the count passes the cap: a file is checked while streaming,
-    not read in full and measured after (20a, section 4). The bytes are
-    None from that point on and will never be stored.
-    """
-    chunks: list[bytes] = []
-    total = 0
-    while chunk := await upload.read(_UPLOAD_CHUNK_SIZE):
-        total += len(chunk)
-        if total > attachments_service.MAX_FILE_BYTES:
-            return total, None
-        chunks.append(chunk)
-    return total, b"".join(chunks)
-
-
 def _pair_steps(form: FormData) -> list[tuple[str, str]]:
     """Pair step_action / step_expected_result by position.
 
@@ -810,7 +786,9 @@ async def _validated_uploads(
     read: list[tuple[UploadFile, int, bytes | None]] = []
     total_bytes = 0
     for upload in uploads:
-        size, payload = await _read_upload_bounded(upload)
+        # Chunked read with the per-file cap; the rule lives in
+        # services/attachments, shared with the API route (21b).
+        size, payload = await attachments_service.read_bounded(upload.read)
         total_bytes += size
         read.append((upload, size, payload))
         if total_bytes > attachments_service.MAX_STREAMED_FILE_BYTES:

@@ -15,6 +15,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.sessions import SessionMiddleware
 from starlette.types import Message, Receive, Scope, Send
 
+from app.api import routes as api_routes
 from app.core.config import get_settings
 from app.services import attachments as attachments_service
 from app.web.routes import admin, auth, design, folders, test_cases
@@ -63,9 +64,12 @@ class SecurityHeadersMiddleware:
         await self.app(scope, receive, send_with_headers)
 
 
-# The two routes that carry file uploads as multipart (20a; the edit POST
-# gains files in 20b, which is why it is already named).
-_UPLOAD_POST_PATHS = re.compile(r"^/test-cases(?:/\d+)?$")
+# The POSTs that carry file uploads as multipart: the web create and update
+# (20a/20b) and the API attachment route (21b). The API's JSON
+# POST /api/test-cases matches too, and that is harmless: the ceiling is
+# 10 files × 10 MB plus envelope headroom, far above any legitimate body,
+# and a genuinely huge one deserves the 413 regardless of content type.
+_UPLOAD_POST_PATHS = re.compile(r"^/(?:api/)?test-cases(?:/\d+)?(?:/attachments)?$")
 
 
 class UploadSizeMiddleware:
@@ -99,12 +103,18 @@ class UploadSizeMiddleware:
         length = _content_length(scope)
         if length is not None and length > attachments_service.UPLOAD_BODY_CEILING:
             # The body is deliberately never read: that is the point of
-            # doing this before the form is parsed.
-            await Response(
-                status_code=413,
-                content="The uploaded files are too large (10 files, 10 MB each).",
-                media_type="text/plain",
-            )(scope, receive, send)
+            # doing this before the form is parsed. An /api/* failure
+            # answers JSON (spec.md §8, 21a §5) — and this middleware runs
+            # outside the exception handlers, so it chooses the shape itself.
+            detail = "The uploaded files are too large (10 files, 10 MB each)."
+            if scope["path"].startswith("/api/"):
+                await JSONResponse(status_code=413, content={"detail": detail})(
+                    scope, receive, send
+                )
+            else:
+                await Response(status_code=413, content=detail, media_type="text/plain")(
+                    scope, receive, send
+                )
             return
         await self.app(scope, receive, send)
 
@@ -140,11 +150,18 @@ def create_app() -> FastAPI:
 
     async def http_exception(request: Request, exc: StarletteHTTPException) -> Response:
         # spec.md §8: an /api/* failure answers JSON, never the styled page —
-        # a client parsing JSON that gets markup cannot say what went wrong.
-        # Nothing under /api/ exists yet (21b); this is the groundwork it
-        # depends on (21a §5). Web routes are untouched below.
+        # a client parsing JSON that gets markup cannot say what went wrong
+        # (21a §5). Web routes are untouched below.
         if request.url.path.startswith("/api/"):
-            return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
+            # exc.headers carried through: the 401s from require_api_token
+            # set WWW-Authenticate (RFC 7235), and a JSON body must not drop
+            # it (21b — 21a's handler predated any route that raises with
+            # headers of its own).
+            return JSONResponse(
+                status_code=exc.status_code,
+                content={"detail": exc.detail},
+                headers=exc.headers,
+            )
         # 404 and 403 get the styled page (9a §4); every other HTTP exception
         # — e.g. the 303 redirect require_login raises — keeps FastAPI's
         # default handling.
@@ -177,6 +194,11 @@ def create_app() -> FastAPI:
     app.include_router(admin.router)
     app.include_router(folders.router)
     app.include_router(test_cases.router)
+    # Deliberately no /v1 segment: the only client lives in this repo and is
+    # versioned with the API (DECISIONS.md 2026-11-21), so a version prefix
+    # would be ceremony for a compatibility problem that cannot arise
+    # (21b §2). Not an oversight.
+    app.include_router(api_routes.router, prefix="/api")
     # Log the setting whose misconfiguration is otherwise silent.
     logging.getLogger(__name__).info(
         "starting app (secure_cookies=%s)", settings.SECURE_COOKIES

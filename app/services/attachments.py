@@ -9,8 +9,9 @@ download route's encoded header and forced download (iteration 20a, sections
 """
 
 import shutil
+import unicodedata
 import uuid
-from collections.abc import Iterable
+from collections.abc import Awaitable, Callable, Iterable
 from pathlib import Path
 from typing import IO
 
@@ -28,6 +29,69 @@ UPLOAD_BODY_CEILING = MAX_FILES_PER_CASE * MAX_FILE_BYTES + 1_000_000
 # no Content-Length, so the ceiling cannot apply to them; the per-file cap
 # alone does not bound ten files, so the total is bounded while streaming.
 MAX_STREAMED_FILE_BYTES = MAX_FILES_PER_CASE * MAX_FILE_BYTES
+# 1 MB chunks: small enough that a request over a cap is aborted soon, not
+# after the whole file is in memory (20a, section 4).
+UPLOAD_CHUNK_SIZE = 1024 * 1024
+
+
+def sanitize_filename(value: str) -> str:
+    """What a submitted filename is stored as, for display and download.
+
+    Strips control characters (Cc) and format characters (Cf): Cf includes
+    the Unicode bidirectional overrides U+202A–U+202E and U+2066–U+2069, and
+    those are the one filename problem output encoding does not solve —
+    `invoice<U+202E>gnp.exe` renders to a reader as `invoiceexe.png`, and our
+    downloads carry the original name (20a, section 2). A newline in one is
+    log injection if it ever reaches a log.
+
+    Then caps at 255 characters: a 4000-character name is valid input, and
+    it would bloat both the row and every Content-Disposition header built
+    from it. The column is str(255) (spec.md §6).
+
+    Lives here, not in the web form model (21b): the API upload route
+    applies the same hygiene, and services/ is the one layer both front
+    ends may share.
+    """
+    stripped = "".join(ch for ch in value if unicodedata.category(ch)[0] != "C")
+    return stripped[:255]
+
+
+def check_file_size(size: int) -> str | None:
+    """An error message for a file's size, or None when it is within the caps.
+
+    One place states the zero-byte and per-file rules so the web form model
+    and the API upload route (21b) cannot drift. Messages start uppercase:
+    the web's field_errors() capitalises lowercase ones, and "MB" must not
+    come back as "mb" (20a, section 4).
+    """
+    if size <= 0:
+        return "Each attachment must be a non-empty file."
+    if size > MAX_FILE_BYTES:
+        return f"Each attachment must be {MAX_FILE_BYTES // (1024 * 1024)} MB or smaller."
+    return None
+
+
+async def read_bounded(
+    read: Callable[[int], Awaitable[bytes | None]],
+    max_bytes: int = MAX_FILE_BYTES,
+) -> tuple[int, bytes | None]:
+    """A file's bytes, read in chunks with a running count.
+
+    The count is checked while streaming, not read in full and measured
+    after (20a, section 4): the moment the count passes the cap the bytes
+    are None and the file is never stored. `read` is an UploadFile's read
+    method (or any like it) — the chunk size and the cap stay here, so the
+    web upload path and the API upload route (21b) share one implementation
+    instead of two.
+    """
+    chunks: list[bytes] = []
+    total = 0
+    while chunk := await read(UPLOAD_CHUNK_SIZE):
+        total += len(chunk)
+        if total > max_bytes:
+            return total, None
+        chunks.append(chunk)
+    return total, b"".join(chunks)
 
 
 def _upload_dir() -> Path:

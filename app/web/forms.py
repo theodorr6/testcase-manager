@@ -7,12 +7,15 @@ stay in the route too.
 """
 
 import re
-import unicodedata
 
 from pydantic import BaseModel, ValidationError, ValidationInfo, field_validator
 
 from app.core.security import validate_password
-from app.services.attachments import MAX_FILE_BYTES, MAX_FILES_PER_CASE
+from app.services.attachments import (
+    MAX_FILES_PER_CASE,
+    check_file_size,
+    sanitize_filename,
+)
 
 
 class TestCaseForm(BaseModel):
@@ -195,24 +198,6 @@ class TestCaseTypeForm(BaseModel):
         return _managed_list_name(value)
 
 
-def _sanitize_filename(value: str) -> str:
-    """What a submitted filename is stored as, for display and download.
-
-    Strips control characters (Cc) and format characters (Cf): Cf includes
-    the Unicode bidirectional overrides U+202A–U+202E and U+2066–U+2069, and
-    those are the one filename problem output encoding does not solve —
-    `invoice<U+202E>gnp.exe` renders to a reader as `invoiceexe.png`, and our
-    downloads carry the original name (20a, section 2). A newline in one is
-    log injection if it ever reaches a log.
-
-    Then caps at 255 characters: a 4000-character name is valid input, and
-    it would bloat both the row and every Content-Disposition header built
-    from it. The column is str(255) (spec.md §6).
-    """
-    stripped = "".join(ch for ch in value if unicodedata.category(ch)[0] != "C")
-    return stripped[:255]
-
-
 class _AttachmentFile(BaseModel):
     """One uploaded file, from (filename, size) metadata — see the class
     docstring on AttachmentUploadForm for why this is not an UploadFile."""
@@ -223,22 +208,16 @@ class _AttachmentFile(BaseModel):
     @field_validator("filename")
     @classmethod
     def _filename(cls, value: str) -> str:
-        return _sanitize_filename(value)
+        # The rule lives in services/attachments (21b moved it there so the
+        # API route shares it); the model only applies it.
+        return sanitize_filename(value)
 
     @field_validator("size")
     @classmethod
     def _size(cls, value: int) -> int:
-        # A named file of zero bytes is a mistake worth reporting, not
-        # storing (20a, section 4).
-        # Ready-to-show, starting uppercase: field_errors() passes such
-        # messages through untouched, whereas a lowercase one would be
-        # capitalised and "MB" would come back as "mb".
-        if value <= 0:
-            raise ValueError("Each attachment must be a non-empty file.")
-        if value > MAX_FILE_BYTES:
-            raise ValueError(
-                f"Each attachment must be {MAX_FILE_BYTES // (1024 * 1024)} MB or smaller."
-            )
+        # Zero-byte and per-file rules, one place (check_file_size, 21b).
+        if error := check_file_size(value):
+            raise ValueError(error)
         return value
 
 

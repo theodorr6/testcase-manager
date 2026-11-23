@@ -1,8 +1,8 @@
 """API token tests (spec.md §6, §8; 21a).
 
-No /api/ route exists yet (21b), so require_api_token is called directly
-with a minimal Request: it is a plain function, and this is exactly what
-21b's routes will exercise.
+The dependency's failure modes are called directly with a minimal Request:
+it is a plain function, and 21b's routes exercise the same path through
+TestClient (tests/test_api.py) on top of this.
 """
 
 import hashlib
@@ -378,14 +378,16 @@ def test_revoke_token_unknown_id_changes_nothing(
 # --- JSON errors on /api/ (21a §5): groundwork for 21b -----------------------
 
 
-def test_api_path_404_answers_json(client) -> None:
-    # No /api/ route exists yet (21b); the router's 404 must already be the
-    # JSON shape a client will parse.
+def test_api_path_failures_answer_json(client) -> None:
+    # 21a's JSON handler (21b's routes are the thing it was groundwork for):
+    # an /api/ failure is the JSON shape a client will parse, with the 401's
+    # WWW-Authenticate carried through (RFC 7235).
     response = client.get("/api/me")
 
-    assert response.status_code == 404
+    assert response.status_code == 401
     assert response.headers["content-type"].startswith("application/json")
     assert isinstance(response.json().get("detail"), str)
+    assert response.headers["www-authenticate"] == "Bearer"
 
 
 def test_web_path_404_still_answers_html(client) -> None:

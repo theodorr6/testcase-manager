@@ -81,13 +81,16 @@ def create(
     folder_id: int | None,
     steps: Sequence[tuple[str, str | None]],
     author: User,
+    external_id: str | None = None,
 ) -> TestCase:
     """Insert a test case with its steps and return it.
 
     Takes plain arguments rather than a form model so services/ stays free of
     anything web-shaped (spec.md §5); the route unpacks the validated form.
     folder_id is optional: a case with no folder is Unfiled (spec.md §6),
-    and it must belong to team_id — the route checks that.
+    and it must belong to team_id — the route checks that. external_id is the
+    automation test's own identifier (spec.md §6): the web UI never sets it,
+    the API route does, and it is the key the upsert turns on.
     Steps arrive in submitted order and are numbered 1..n here: the unique
     (test_case_id, position) pair needs contiguous positions, and a gap would
     break the display order (spec.md §6).
@@ -101,6 +104,7 @@ def create(
         is_automated=is_automated,
         jira_key=jira_key,
         folder_id=folder_id,
+        external_id=external_id,
         author_id=author.id,
         updated_by_id=author.id,
         steps=_numbered_steps(steps),

@@ -31,6 +31,11 @@ class TestCase(Base):
     folder_id: Mapped[int | None] = mapped_column(
         ForeignKey("folders.id", ondelete="SET NULL"), nullable=True, index=True
     )
+    # Nullable: every case created through the web UI has none. Unique: it is
+    # the key the API upsert turns on — two cases claiming the same automation
+    # test is the state this column exists to prevent (spec.md §6). SQLite
+    # treats NULLs as distinct, so web-created cases never collide.
+    external_id: Mapped[str | None] = mapped_column(String(200), nullable=True, unique=True)
     author_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
     updated_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(

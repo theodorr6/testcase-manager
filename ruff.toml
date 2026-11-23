@@ -5,5 +5,6 @@ line-length = 100
 select = ["E", "F", "I", "UP", "B", "SIM"]
 
 [lint.flake8-bugbear]
-# FastAPI's Depends(...) in argument defaults is the intended usage, not a bug.
-extend-immutable-calls = ["fastapi.Depends"]
+# FastAPI's Depends(...) and File(...) in argument defaults are the intended
+# usage, not a bug.
+extend-immutable-calls = ["fastapi.Depends", "fastapi.File"]
