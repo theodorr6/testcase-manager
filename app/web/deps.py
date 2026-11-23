@@ -67,8 +67,13 @@ def require_api_token(request: Request, db: Session = Depends(get_db)) -> User:
     user = db.get(User, row.user_id) if row is not None else None
     if row is None or row.revoked_at is not None or user is None or not user.is_active:
         # ONE message for all three: distinguishing them would tell an
-        # attacker which tokens exist (21a §4).
-        raise HTTPException(status_code=401, detail="Invalid API token.")
+        # attacker which tokens exist (21a §4). The header is required on
+        # every 401 (RFC 7235), not only the malformed-header one.
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid API token.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
     # At most one write per five minutes per token (21a §4).
     touch_last_used(db, row)
     return user

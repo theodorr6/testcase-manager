@@ -134,6 +134,21 @@ def test_unknown_revoked_and_inactive_share_status_and_body(db_session: Session)
     assert require_api_token(_bearer_request(good_token), db_session).id == user2.id
 
 
+def test_every_401_path_carries_www_authenticate(db_session: Session) -> None:
+    # RFC 7235: every 401 carries WWW-Authenticate. A strict client treats
+    # its absence as a protocol error rather than an auth failure, so the
+    # failed-token path needs the same header as the malformed-header one.
+    failures = [
+        _fail("tcm_" + "z" * 43, db_session),  # a token that matches no row
+    ]
+    with pytest.raises(HTTPException) as exc:
+        require_api_token(_request(), db_session)  # no header at all
+    failures.append(exc.value)
+    for exc in failures:
+        assert exc.status_code == 401
+        assert exc.headers == {"WWW-Authenticate": "Bearer"}
+
+
 def test_missing_authorization_header_401s_with_www_authenticate(db_session: Session) -> None:
     with pytest.raises(HTTPException) as exc:
         require_api_token(_request(), db_session)
