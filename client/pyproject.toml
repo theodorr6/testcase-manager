@@ -1,0 +1,35 @@
+# The `tcm` client is a SEPARATE package on purpose (21c §1): installing it on a
+# laptop pulls in httpx and nothing else — never FastAPI, SQLAlchemy or
+# Alembic — and it never imports `app`, so nobody can point it at a local
+# database by accident. It lives in this repo so it versions with the API.
+[project]
+name = "tcm-client"
+version = "0.1.0"
+description = "Command-line client for the Test Case Manager JSON API."
+requires-python = ">=3.11"
+dependencies = [
+    "httpx==0.28.1",
+]
+
+[project.scripts]
+tcm = "tcm_client.cli:main"
+
+# Same pins as the app's dev group, so lint and test behave identically.
+[dependency-groups]
+dev = [
+    "pytest==9.2.0",
+    "ruff==0.17.3",
+]
+
+# Own rootdir: without this, pytest walks up to the repo root, takes the
+# root pytest.ini (starlette's filterwarnings, testpaths = tests) and the
+# two packages' test runs bleed into each other.
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["tcm_client"]
