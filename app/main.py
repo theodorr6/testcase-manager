@@ -8,7 +8,7 @@ from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.exception_handlers import http_exception_handler as default_http_exception_handler
-from fastapi.responses import HTMLResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -139,6 +139,12 @@ def create_app() -> FastAPI:
     app.add_middleware(UploadSizeMiddleware)
 
     async def http_exception(request: Request, exc: StarletteHTTPException) -> Response:
+        # spec.md §8: an /api/* failure answers JSON, never the styled page —
+        # a client parsing JSON that gets markup cannot say what went wrong.
+        # Nothing under /api/ exists yet (21b); this is the groundwork it
+        # depends on (21a §5). Web routes are untouched below.
+        if request.url.path.startswith("/api/"):
+            return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
         # 404 and 403 get the styled page (9a §4); every other HTTP exception
         # — e.g. the 303 redirect require_login raises — keeps FastAPI's
         # default handling.
@@ -156,6 +162,10 @@ def create_app() -> FastAPI:
         # A stack trace in a browser is how internal paths, library versions
         # and occasionally credentials escape (9a §4).
         log.exception("unhandled exception on %s %s", request.method, request.url.path)
+        # Same JSON rule as the HTTP-exception handler: a /api/* failure is
+        # never the styled 500 page (21a §5).
+        if request.url.path.startswith("/api/"):
+            return JSONResponse(status_code=500, content={"detail": "Internal server error."})
         return render(request, "errors/500.html", status_code=500)
 
     app.add_exception_handler(StarletteHTTPException, http_exception)
