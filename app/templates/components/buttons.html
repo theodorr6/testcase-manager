@@ -1,8 +1,11 @@
 {#- Button macros. The only place button classes live — every page calls these. -#}
 {% macro _button_classes(variant) -%}
+{#- primary and destructive stay unpainted in dark (23a, section 4): white on
+    indigo-600 and white on rose-600 read in both modes, exactly as the
+    spec.md §9 rule exempts the primary button. -#}
 {% set styles = {
   "primary": "bg-indigo-600 text-white hover:bg-indigo-700",
-  "secondary": "border border-slate-300 bg-white text-slate-700 hover:bg-slate-100",
+  "secondary": "border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800",
   "destructive": "bg-rose-600 text-white hover:bg-rose-700",
 }[variant] %}
 inline-flex items-center rounded-lg px-3 py-1.5 text-sm font-semibold shadow-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none {{ styles }}
@@ -24,9 +27,9 @@ inline-flex items-center rounded-lg px-3 py-1.5 text-sm font-semibold shadow-sm 
 {%- endmacro %}
 
 {% macro link(label, href) -%}
-<a href="{{ href }}" class="text-indigo-600 hover:underline">{{ label }}</a>
+<a href="{{ href }}" class="text-indigo-600 hover:underline dark:text-indigo-400">{{ label }}</a>
 {%- endmacro %}
 
 {% macro nav_link(label, href, active=False) -%}
-<a href="{{ href }}" class="{% if active %}font-semibold text-slate-900{% else %}text-slate-600 hover:text-slate-900{% endif %}">{{ label }}</a>
+<a href="{{ href }}" class="{% if active %}font-semibold text-slate-900 dark:text-slate-100{% else %}text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-slate-100{% endif %}">{{ label }}</a>
 {%- endmacro %}

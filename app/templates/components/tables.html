@@ -1,15 +1,15 @@
 {#- Table macros. The table is a call block: pages supply the <tr> rows. -#}
 {% macro table(headers) -%}
-<div class="overflow-x-auto rounded-lg border border-slate-200 bg-white shadow-sm">
+<div class="overflow-x-auto rounded-lg border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-900">
   <table class="min-w-full text-sm">
-    <thead class="bg-slate-50">
+    <thead class="bg-slate-50 dark:bg-slate-800">
       <tr>
         {% for header in headers %}
-        <th class="px-4 py-2 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">{{ header }}</th>
+        <th class="px-4 py-2 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">{{ header }}</th>
         {% endfor %}
       </tr>
     </thead>
-    <tbody class="divide-y divide-slate-200 bg-white">
+    <tbody class="divide-y divide-slate-200 bg-white dark:divide-slate-700 dark:bg-slate-900">
       {{ caller() }}
     </tbody>
   </table>
@@ -17,7 +17,7 @@
 {%- endmacro %}
 
 {% macro empty_state(message, action=None) -%}
-<div class="rounded-lg border border-slate-200 bg-white py-10 text-center text-slate-500">
+<div class="rounded-lg border border-slate-200 bg-white py-10 text-center text-slate-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400">
   <p>{{ message }}</p>
   {% if action %}
   <div class="mt-3">

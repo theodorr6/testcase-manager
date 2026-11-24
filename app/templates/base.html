@@ -1,7 +1,10 @@
 {%- from "components/buttons.html" import button, nav_link -%}
 {%- from "components/feedback.html" import toast -%}
 <!doctype html>
-<html lang="en">
+{#- The resolved theme cookie (render() merges it beside current_user and
+    csrf_token): its absence is data too — no attribute means the OS
+    decides, via the media half of the dark: variant (23a, section 1). -#}
+<html lang="en"{% if theme %} data-theme="{{ theme }}"{% endif %}>
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -52,16 +55,16 @@
       });
     </script>
   </head>
-  <body class="bg-slate-50 font-sans text-sm text-slate-700">
+  <body class="bg-slate-50 font-sans text-sm text-slate-700 dark:bg-slate-950 dark:text-slate-200">
     {#- The write-confirmation toast (iteration 22, spec.md §9). The flash is
         set by a write route and consumed by THIS render — the full page the
         HX-Refresh reload brings back — so the toast lands exactly once,
         and on the right page. Fragment renders pass page=False and never
         pop it. -#}
     {% if flash %}{{ toast(flash.text, flash.href, flash.label) }}{% endif %}
-    <header class="sticky top-0 z-10 border-b border-slate-200 bg-white">
+    <header class="sticky top-0 z-10 border-b border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900">
       <div class="max-w-6xl mx-auto px-4 flex items-center justify-between py-2">
-        <span class="font-semibold text-slate-900">Test Case Manager</span>
+        <span class="font-semibold text-slate-900 dark:text-slate-100">Test Case Manager</span>
         <nav class="flex items-center gap-4">
           {#- Shown only to admins; the hiding is a courtesy, not the control —
               require_admin on every /admin/* route is the authorization
@@ -75,6 +78,21 @@
           {% block user %}
           {% if current_user %}
           <span>{{ current_user.username }}</span>
+          {#- The theme toggle (23a, section 3): a form, not a script. The
+              glyph names the CURRENT state — sun when the app is forced
+              dark, moon otherwise. With no cookie the server cannot see
+              the OS preference, so the moon shows and the first click
+              forces dark: the route owns that rule. aria-label, not just
+              a glyph: the glyph alone is nothing to a screen reader. -#}
+          {% set theme_label = "Switch to light theme" if theme == "dark" else "Switch to dark theme" %}
+          <form method="post" action="/theme" class="flex items-center gap-2">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            {#- The toggle returns to the page it was on, filter included.
+                The route validates the value: //evil.example is a
+                protocol-relative URL (23a, section 3). -#}
+            <input type="hidden" name="next" value="{{ request.url.path }}{% if request.url.query %}?{{ request.url.query }}{% endif %}">
+            {{ button("☀" if theme == "dark" else "☾", variant="secondary", type="submit", attrs={"aria-label": theme_label}) }}
+          </form>
           <form method="post" action="/logout" class="flex items-center gap-2">
             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
             {{ button("Sign out", variant="secondary") }}

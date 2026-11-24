@@ -43,6 +43,22 @@ def _session_token(request: Request) -> str:
     return token
 
 
+# The cookie's whole value space (spec.md §9). Anything else is absent, not an error.
+THEME_VALUES = ("light", "dark")
+
+
+def _resolved_theme(request: Request) -> str | None:
+    """The theme cookie's value, or None when it is absent or invalid.
+
+    The cookie is deliberately unsigned (DECISIONS.md 2026-11-24): the theme
+    is a device preference and the worst a forged value does is show the
+    wrong colours, so a tampered or stale value is treated as absent —
+    follow the OS — rather than an error.
+    """
+    value = request.cookies.get("theme")
+    return value if value in THEME_VALUES else None
+
+
 def set_flash(
     request: Request, text: str, href: str | None = None, label: str | None = None
 ) -> None:
@@ -81,6 +97,7 @@ def render(
         **(context or {}),
         "current_user": user,
         "csrf_token": _session_token(request),
+        "theme": _resolved_theme(request),
         "flash": request.session.pop("flash", None) if page else None,
     }
     return templates.TemplateResponse(request, template, merged, status_code=status_code)

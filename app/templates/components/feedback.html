@@ -1,9 +1,12 @@
-{#- Alert macros for one-off page messages (form errors, save confirmations). -#}
+{#- Alert macros for one-off page messages (form errors, save confirmations).
+    border-indigo-200 (info) and text-rose-700 (error) have no dark partner
+    yet: the spec.md §9 table is silent on them, and the table is the whole
+    vocabulary (23a, section 4; the question is in progress.md). -#}
 {% macro alert(message, variant="info") -%}
 {% set styles = {
-  "info": "border-indigo-200 bg-indigo-50 text-indigo-700",
-  "success": "border-emerald-200 bg-emerald-50 text-emerald-700",
-  "error": "border-rose-200 bg-rose-50 text-rose-700",
+  "info": "border-indigo-200 bg-indigo-50 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300",
+  "success": "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-400",
+  "error": "border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-800 dark:bg-rose-950",
 }[variant] %}
 <div role="alert" class="rounded-lg border px-4 py-3 text-sm {{ styles }}">
   {{ message }}
@@ -23,12 +26,12 @@
 {% macro toast(text, href=None, label=None) -%}
 <div data-toast role="status" aria-live="polite"
      class="pointer-events-none fixed inset-x-0 top-3 z-50 flex justify-center">
-  <div class="pointer-events-auto flex items-center gap-3 rounded-lg border border-slate-200 bg-white px-4 py-2 shadow-sm">
-    <span class="text-slate-900">{{ text }}</span>
+  <div class="pointer-events-auto flex items-center gap-3 rounded-lg border border-slate-200 bg-white px-4 py-2 shadow-sm dark:border-slate-700 dark:bg-slate-900">
+    <span class="text-slate-900 dark:text-slate-100">{{ text }}</span>
     {%- if href %}
-    <a href="{{ href }}" class="font-medium text-indigo-600 hover:underline">{{ label or "View" }}</a>
+    <a href="{{ href }}" class="font-medium text-indigo-600 hover:underline dark:text-indigo-400">{{ label or "View" }}</a>
     {%- endif %}
-    <button type="button" class="text-slate-400 hover:text-slate-600" aria-label="Dismiss"
+    <button type="button" class="text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300" aria-label="Dismiss"
             onclick="this.closest('[data-toast]').remove()">&times;</button>
   </div>
 </div>

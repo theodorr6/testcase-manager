@@ -8,6 +8,38 @@
 
 @plugin "@tailwindcss/forms";
 
+/* Dark mode (iteration 23a, spec.md §9). <html> carries data-theme="dark"
+ * or data-theme="light" when the theme cookie is present, and nothing when
+ * it is absent, so the variant needs BOTH halves: the selector for the
+ * forced choices and the media query for the cookie-absent page, where the
+ * OS decides. Forced light must be able to beat the OS, which is why the
+ * media half excludes [data-theme="light"] and its descendants. */
+@custom-variant dark {
+  &:is([data-theme="dark"], [data-theme="dark"] *) {
+    @slot;
+  }
+  @media (prefers-color-scheme: dark) {
+    &:not([data-theme="light"], [data-theme="light"] *) {
+      @slot;
+    }
+  }
+}
+
+/* The browser's own chrome — <select> menus, scrollbars, the native date
+ * picker — follows color-scheme (spec.md §9). "light dark" means follow
+ * the OS, which is exactly what the cookie-absent page wants; the
+ * attributes pin one side or the other. Without this the app is dark and
+ * its <select> menus are white. */
+html {
+  color-scheme: light dark;
+}
+html[data-theme="light"] {
+  color-scheme: light;
+}
+html[data-theme="dark"] {
+  color-scheme: dark;
+}
+
 /* Step row numbering (iteration 5b). A CSS counter instead of the loop
  * index: once HTMX adds and removes rows in the browser the server no
  * longer knows the count, but the counter stays correct with no

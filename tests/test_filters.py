@@ -24,7 +24,8 @@ def _shown(authed_client: TestClient, params: dict[str, str] | None = None) -> l
     response = authed_client.get(LIST, params=params or {})
     assert response.status_code == 200
     return re.findall(
-        r'<a href="/test-cases/\d+" class="text-indigo-600 hover:underline">(.*?)</a>',
+        r'<a href="/test-cases/\d+" class="text-indigo-600 hover:underline '
+        r'dark:text-indigo-400">(.*?)</a>',
         response.text,
     )
 

@@ -73,7 +73,7 @@ def test_rows_show_each_case_type_and_team(
 # --- Jira cell -------------------------------------------------------------------
 
 
-JIRA_LINK = 'class="text-indigo-600 hover:underline"'
+JIRA_LINK = 'class="text-indigo-600 hover:underline dark:text-indigo-400"'
 
 
 def test_jira_key_links_to_base_url(
