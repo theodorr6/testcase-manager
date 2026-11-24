@@ -43,12 +43,26 @@ def _session_token(request: Request) -> str:
     return token
 
 
+def set_flash(
+    request: Request, text: str, href: str | None = None, label: str | None = None
+) -> None:
+    """Store the one toast message for the next full page render (spec.md §9).
+
+    The session is a signed cookie, so the payload is three short strings and
+    nothing user-supplied: the text is generated ("TC-42 created"), and the
+    case's NAME stays out — it is long, and user content in a cookie buys
+    nothing.
+    """
+    request.session["flash"] = {"text": text, "href": href, "label": label}
+
+
 def render(
     request: Request,
     template: str,
     context: dict[str, object] | None = None,
     user: User | None = None,
     status_code: int = 200,
+    page: bool = True,
 ) -> HTMLResponse:
     """Render a template with the per-request values every page needs.
 
@@ -56,10 +70,17 @@ def render(
     route: a forgotten token renders a logout form that 403s, and no test of
     the forgetting route would notice. render's own values win, so a context
     cannot shadow them.
+
+    page=False marks a fragment call site (a dialog's contents, a re-rendered
+    form partial). The flash is popped only on a full page: a fragment that
+    popped it would eat the message — it is swapped into a dialog that is
+    about to be replaced by the reload, and the user would see nothing
+    (spec.md §9, the iteration 22 part that goes wrong).
     """
     merged = {
         **(context or {}),
         "current_user": user,
         "csrf_token": _session_token(request),
+        "flash": request.session.pop("flash", None) if page else None,
     }
     return templates.TemplateResponse(request, template, merged, status_code=status_code)

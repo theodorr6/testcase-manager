@@ -193,7 +193,7 @@ def test_new_inactive_team_falls_back_to_no_selection(
 # --- create --------------------------------------------------------------------
 
 
-def test_valid_submission_creates_case_and_redirects(
+def test_valid_submission_creates_case_and_refreshes(
     authed_client: TestClient, db_session: Session, team: Team
 ) -> None:
     types = {t.name: t for t in db_session.scalars(select(TestCaseType)).all()}
@@ -201,9 +201,12 @@ def test_valid_submission_creates_case_and_redirects(
     cases = _created(db_session)
     assert len(cases) == 1
     case = cases[0]
-    # HX-Redirect, not HX-Refresh: creating a case takes you to it, and the
-    # redirect is the whole answer — no body (DECISIONS.md 2026-11-11).
-    assert response.headers["HX-Redirect"] == f"/test-cases/{case.id}"
+    # HX-Refresh with a flash, not the HX-Redirect create answered with
+    # before iteration 22: you create from the list, so the reload stays
+    # there and the toast links to the new case (DECISIONS.md 2026-11-24).
+    # The refresh is the whole answer, so the body is empty.
+    assert response.headers["HX-Refresh"] == "true"
+    assert "HX-Redirect" not in response.headers
     assert response.text == ""
     assert case.name == "Login rejects a wrong password"
     assert case.description == "The login page is open in a browser"
@@ -314,7 +317,9 @@ def test_implicit_submission_without_action_field_creates_case(
         },
     )
     (case,) = _created(db_session)
-    assert response.headers["HX-Redirect"] == f"/test-cases/{case.id}"
+    # The toast's refresh, not a redirect (iteration 22).
+    assert response.headers["HX-Refresh"] == "true"
+    assert "HX-Redirect" not in response.headers
     assert response.text == ""
     assert case.name == "Saved by pressing Enter"
     assert len(case.steps) == 1

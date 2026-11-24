@@ -161,8 +161,9 @@ def test_create_with_two_files_stores_two_rows_and_two_files(
             ("shot.png", b"y" * 50, "image/png"),
         ],
     )
-    assert response.status_code == 200
-    assert response.headers["HX-Redirect"].startswith("/test-cases/")
+    assert response.status_code == 204
+    assert response.headers["HX-Refresh"] == "true"
+    assert "HX-Redirect" not in response.headers
 
     rows = list(db_session.scalars(select(Attachment)).all())
     assert [row.original_filename for row in rows] == ["log.txt", "shot.png"]
@@ -245,7 +246,7 @@ def test_empty_filename_parts_are_skipped_and_create_no_rows(
         db_session,
         files=[(None, b"data", "text/plain"), ("a.txt", b"hello", "text/plain")],
     )
-    assert response.status_code == 200
+    assert response.status_code == 204
     rows = list(db_session.scalars(select(Attachment)).all())
     assert [row.original_filename for row in rows] == ["a.txt"]
     assert [path.name for path in uploads.iterdir()] == [rows[0].stored_name]
@@ -261,7 +262,7 @@ def test_long_and_tricky_filenames_are_stored_sanitised(
         db_session,
         files=[(long_name, b"1", "text/plain"), ("invoice\u202egnp.exe", b"2", "text/plain")],
     )
-    assert response.status_code == 200
+    assert response.status_code == 204
     rows = {row.original_filename: row for row in db_session.scalars(select(Attachment)).all()}
     assert set(rows) == {"a" * 255, "invoicegnp.exe"}
     # Nothing outside UPLOAD_DIR was written, and only the hex names exist.
@@ -405,7 +406,7 @@ def _case_with_file(
     response = _post_case(
         authed_client, db_session, files=[(filename, content, content_type)]
     )
-    assert response.status_code == 200
+    assert response.status_code == 204
     case = _created_case(db_session)
     row = db_session.scalars(select(Attachment).where(Attachment.test_case_id == case.id)).one()
     return case, row
@@ -435,7 +436,7 @@ def test_download_404s_for_an_attachment_of_another_case(
     _uploads(tmp_path, monkeypatch)
     case_a, row = _case_with_file(authed_client, db_session)
     response_b = _post_case(authed_client, db_session)
-    assert response_b.status_code == 200
+    assert response_b.status_code == 204
     case_b = next(c for c in db_session.scalars(select(TestCase)).all() if c.id != case_a.id)
     response = authed_client.get(f"/test-cases/{case_b.id}/attachments/{row.id}")
     assert response.status_code == 404
@@ -476,7 +477,7 @@ def test_a_malicious_filename_cannot_break_the_content_disposition_header(
     """
     _uploads(tmp_path, monkeypatch)
     response = _post_case(authed_client, db_session)
-    assert response.status_code == 200
+    assert response.status_code == 204
     case = _created_case(db_session)
     stored_name = attachments_service.store(b"payload")
     evil = 'a".txt\r\nX-Injected: 1'
@@ -523,7 +524,7 @@ def test_path_traversal_and_script_filenames_round_trip(
             ("<script>alert(1)</script>-quoted.txt", b"two", "text/plain"),
         ],
     )
-    assert response.status_code == 200
+    assert response.status_code == 204
     case = _created_case(db_session)
     rows = list(
         db_session.scalars(select(Attachment).where(Attachment.test_case_id == case.id)).all()
@@ -731,7 +732,7 @@ def test_confirm_page_shows_the_filename_and_the_warning(
     _csrf(response.text)  # the delete form must carry a token
     # An attachment that is not the case's is a 404, the download's rule.
     response_b = _post_case(authed_client, db_session)
-    assert response_b.status_code == 200
+    assert response_b.status_code == 204
     other = next(c for c in db_session.scalars(select(TestCase)).all() if c.id != case.id)
     foreign = authed_client.get(f"/test-cases/{other.id}/attachments/{row.id}/delete")
     assert foreign.status_code == 404
@@ -787,7 +788,7 @@ def test_deleting_an_attachment_of_another_case_is_a_404_and_it_survives(
     uploads = _uploads(tmp_path, monkeypatch)
     case_a, row_a = _case_with_file(authed_client, db_session, "case-a.log", b"a")
     response_b = _post_case(authed_client, db_session)
-    assert response_b.status_code == 200
+    assert response_b.status_code == 204
     case_b = next(c for c in db_session.scalars(select(TestCase)).all() if c.id != case_a.id)
     token = _csrf(authed_client.get(f"/test-cases/{case_b.id}/delete").text)
     response = authed_client.post(

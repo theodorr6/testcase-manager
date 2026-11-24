@@ -1,4 +1,5 @@
 {%- from "components/buttons.html" import button, nav_link -%}
+{%- from "components/feedback.html" import toast -%}
 <!doctype html>
 <html lang="en">
   <head>
@@ -52,6 +53,12 @@
     </script>
   </head>
   <body class="bg-slate-50 font-sans text-sm text-slate-700">
+    {#- The write-confirmation toast (iteration 22, spec.md §9). The flash is
+        set by a write route and consumed by THIS render — the full page the
+        HX-Refresh reload brings back — so the toast lands exactly once,
+        and on the right page. Fragment renders pass page=False and never
+        pop it. -#}
+    {% if flash %}{{ toast(flash.text, flash.href, flash.label) }}{% endif %}
     <header class="sticky top-0 z-10 border-b border-slate-200 bg-white">
       <div class="max-w-6xl mx-auto px-4 flex items-center justify-between py-2">
         <span class="font-semibold text-slate-900">Test Case Manager</span>

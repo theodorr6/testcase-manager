@@ -25,4 +25,7 @@ async def design_gallery(
     if not get_settings().SHOW_DESIGN_GALLERY:
         raise HTTPException(status_code=404)
     # `user` fills base.html's header user block; anonymous it renders nothing.
-    return render(request, "_design.html", user=user)
+    # page=False: every _-prefixed template is a fragment call site — this one
+    # is a full page by accident of history, and a render between a write and
+    # the reload must not pop the flash either (iteration 22, section 1).
+    return render(request, "_design.html", user=user, page=False)

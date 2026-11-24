@@ -31,7 +31,7 @@ from app.services import folders as folders_service
 from app.services.test_cases import create, delete, get, search, update
 from app.web.deps import require_csrf, require_login
 from app.web.forms import AttachmentUploadForm, TestCaseForm, field_errors
-from app.web.templates import render, templates
+from app.web.templates import render, set_flash, templates
 
 router = APIRouter()
 log = logging.getLogger(__name__)
@@ -491,6 +491,10 @@ def _render_form(
         ),
         user=user,
         status_code=status_code,
+        # A fragment: the dialog's swap target. It must not pop the flash,
+        # or a re-render between a write and the reload eats the toast
+        # (iteration 22, section 1).
+        page=False,
     )
 
 
@@ -669,7 +673,7 @@ async def new_test_case(
         heading="New test case",
         form_attrs=_case_dialog_attrs("/test-cases"),
     )
-    return render(request, "test_cases/_form.html", context, user=user)
+    return render(request, "test_cases/_form.html", context, user=user, page=False)
 
 
 @router.post("/test-cases", response_class=HTMLResponse)
@@ -718,10 +722,15 @@ async def create_test_case(
     # Files are written only now: the case row exists and every other field
     # has validated, so a 400 earlier left nothing on disk (20a, section 4).
     _store_uploads(db, case, uploads, user)
-    # HX-Redirect, not HX-Refresh: creating a folder should leave you where
-    # you were, creating a case should take you to it (DECISIONS.md
-    # 2026-11-11). The redirect is the whole answer, so the body is empty.
-    return Response(content="", headers={"HX-Redirect": f"/test-cases/{case.id}"})
+    # HX-Refresh, not the redirect create answered with before iteration 22:
+    # you create from the list, so being thrown onto the case costs the place
+    # you were working (DECISIONS.md 2026-11-24). The flash says what happened on the
+    # reload's render, and the link keeps the one thing the redirect was
+    # good for a click away. The flash's text is generated — the case's name
+    # stays out of the cookie (iteration 22, section 1). The refresh is the
+    # whole answer, so the body is empty, the folder writes' shape.
+    set_flash(request, f"TC-{case.id} created", href=f"/test-cases/{case.id}", label="View")
+    return Response(status_code=204, headers={"HX-Refresh": "true"})
 
 
 @dataclass
@@ -1033,7 +1042,7 @@ async def edit_test_case(
         # eager-loads attachments, so this is not a per-row query.
         existing_attachments=case.attachments,
     )
-    return render(request, "test_cases/_form.html", context, user=user)
+    return render(request, "test_cases/_form.html", context, user=user, page=False)
 
 
 @router.post("/test-cases/{case_id}", response_class=HTMLResponse)
@@ -1095,10 +1104,12 @@ async def update_test_case(
     # The case row exists and every field validated, so a 400 earlier left
     # nothing on disk — the same rule as create (20a, section 4).
     _store_uploads(db, case, uploads, user)
-    # HX-Refresh, not the HX-Redirect that create uses: you are already on
-    # the case's detail page and want it to show the new values, not be sent
-    # somewhere (the create comment is the other half of this pair). The
-    # refresh is the whole answer, so the body is empty.
+    # HX-Refresh, not the redirect create used before iteration 22: you are
+    # already on the case's detail page and want it to show the new values,
+    # not be sent somewhere. The flash confirms the save on the
+    # reload's render — an app that confirms a create but says nothing on
+    # save is worse than one that does neither (DECISIONS.md 2026-11-24).
+    set_flash(request, f"TC-{case.id} updated", href=f"/test-cases/{case.id}", label="View")
     return Response(content="", headers={"HX-Refresh": "true"})
 
 

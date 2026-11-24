@@ -83,12 +83,14 @@ async def create_folder(
     except ValidationError as exc:
         # Re-render the dialog fragment, not a page: htmx is configured to
         # swap 400s (base.html), so the dialog stays open with the error.
+        # page=False: the dialog's fragment must not pop the flash (iteration 22).
         return render(
             request,
             "folders/_new.html",
             {"team": team, "name": name_value, "errors": field_errors(exc)},
             user=user,
             status_code=400,
+            page=False,
         )
     try:
         folders_service.create(db, team_id=team_id, name=data.name)
@@ -103,6 +105,7 @@ async def create_folder(
             },
             user=user,
             status_code=400,
+            page=False,
         )
     except InvalidTeamError as exc:
         return render(
@@ -111,6 +114,7 @@ async def create_folder(
             {"team": team, "name": name_value, "errors": {"team_id": str(exc)}},
             user=user,
             status_code=400,
+            page=False,
         )
     return _hx_refresh()
 
@@ -139,6 +143,7 @@ async def new_folder_dialog(
         "folders/_new.html",
         {"team": team, "name": "", "errors": errors},
         user=user,
+        page=False,
     )
 
 
@@ -185,6 +190,7 @@ async def edit_folder_dialog(
         "folders/_edit.html",
         {"folder": folder, "name": folder.name, "error": None},
         user=user,
+        page=False,
     )
 
 
@@ -205,6 +211,7 @@ async def delete_folder_dialog(
         "folders/_delete.html",
         {"folder": folder, "case_count": folders_service.count_cases(db, folder.id)},
         user=user,
+        page=False,
     )
 
 
@@ -230,6 +237,7 @@ async def rename_folder(
             {"folder": folder, "name": name_value, "error": next(iter(field_errors(exc).values()))},
             user=user,
             status_code=400,
+            page=False,
         )
     try:
         folders_service.rename(db, folder, name=data.name)
@@ -240,6 +248,7 @@ async def rename_folder(
             {"folder": folder, "name": name_value, "error": _duplicate_message(str(exc.args[0]))},
             user=user,
             status_code=400,
+            page=False,
         )
     return _hx_refresh()
 
