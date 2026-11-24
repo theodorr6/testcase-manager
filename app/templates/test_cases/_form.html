@@ -55,7 +55,16 @@
           <span class="text-xs font-medium text-slate-500">Expected result</span>
           <span></span>
         </div>
-        <div data-steps class="steps-rows space-y-2 max-h-64 overflow-y-auto">
+        {#- py-1 px-1 -mx-1 is not spacing, do not remove it: overflow-y-auto
+            clips anything painted outside the content box, so a focus:ring-2
+            (a box-shadow 2px beyond the element) on the first or last row is
+            cut, and overflow-x computes to auto too, clipping a Remove
+            button's ring at the right edge. The padding gives the rings
+            somewhere to paint; the -mx-1 cancels the px-1's effect on
+            POSITION — plain px-1 would shift the rows 4px right of the
+            header above, which sits outside this container and shares its
+            grid template (iteration 17 made them line up). -#}
+        <div data-steps class="steps-rows space-y-2 max-h-64 overflow-y-auto py-1 px-1 -mx-1">
           {% include "test_cases/_step_rows.html" %}
         </div>
         <div class="mt-3">
