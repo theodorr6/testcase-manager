@@ -18,7 +18,7 @@
 <svg aria-hidden="true" class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor"><path d="M2 5a2 2 0 0 1 2-2h3.6a1 1 0 0 1 .7.3l1.1 1.2a1 1 0 0 0 .7.3H16a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5Z"/></svg>
 {%- endmacro %}
 
-{% macro _item(href, label, count, active=False, muted=False, indent=False, icon=none, menu_id=None, menu_aria=None, menu_items=none) -%}
+{% macro _item(href, label, count, active=False, muted=False, indent=False, icon=none, menu_id=None, menu_aria=None, menu_items=none, bold=False) -%}
 {#- The row sits in a relative wrapper: the ⋮ button is absolute inside
     it, and the popover is anchored to the button (15b), so neither can reflow
     the count or change the row's height (the long-name case keeps the
@@ -27,8 +27,20 @@
     hovering row touching the selected one's highlight must not make the two
     blocks read as one (11b review). -#}
 <div class="relative group">
+  {#- THE ROW WEIGHT IS EXPLICIT, NOT INFERRED: bold=True comes from
+      team_item only, because "teams above folders" is a statement about
+      ROW KIND, and inferring it from icon/indent would be true only by
+      coincidence — a team is currently the only row passing neither, but
+      so is All test cases, and the test would quietly break the first time
+      another row kind is added. The weight is folded into the existing
+      conditional, so it appears once: the active branch already carries
+      font-medium, so an active team does NOT read heavier than an inactive
+      one — it stays marked by bg-indigo-50 and text-indigo-700, the same
+      way an active folder is. font-semibold is reserved for headings
+      (spec.md §9); there is no distinction to force, and breaking §9 would
+      not buy one. -#}
   <a href="{{ href }}"
-     class="flex items-center justify-between rounded-md py-1.5 {{ 'pl-2' if icon is not none else ('pl-7' if indent else 'pl-3') }} pr-7 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 {{ 'bg-indigo-50 font-medium text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300' if active else ('text-slate-400 hover:bg-slate-100 dark:text-slate-500 dark:hover:bg-slate-800' if muted else 'text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800') }}">
+     class="flex items-center justify-between rounded-md py-1.5 {{ 'pl-2' if icon is not none else ('pl-7' if indent else 'pl-3') }} pr-7 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 {{ 'bg-indigo-50 font-medium text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300' if active else (('font-medium ' if bold else '') ~ ('text-slate-400 hover:bg-slate-100 dark:text-slate-500 dark:hover:bg-slate-800' if muted else 'text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800')) }}">
     {#- The label wrapper keeps icon and label as ONE flex child: a bare
         icon span between the label and the count would be a third child,
         and justify-between would distribute the three instead of pinning
@@ -111,6 +123,7 @@
     team.count,
     active=active,
     muted=not team.is_active,
+    bold=True,
     menu_id="team-menu-" ~ team.id,
     menu_aria="Team actions: " ~ team.name,
     menu_items=menu_items,
