@@ -950,6 +950,9 @@ async def export_csv(
             "Type",
             "Team",
             "Automated",
+            # The file matches the on-screen order (25c, section 3): Owner
+            # after Automated, before Jira Key.
+            "Owner",
             "Jira Key",
             "Prerequisites",
             "Description",
@@ -969,6 +972,7 @@ async def export_csv(
                 case.type.name,
                 case.team.name,
                 "Yes" if case.is_automated else "No",
+                case.owner.username,
                 case.jira_key or "",
                 case.prerequisites or "",
                 case.description or "",
@@ -1421,4 +1425,53 @@ async def delete_test_case(
         # request — and the user would land on the 404. HX-Location does
         # what the 303 below did: back to the list (24b).
         return Response(status_code=204, headers={"HX-Location": "/test-cases"})
+    return RedirectResponse(url="/test-cases", status_code=303)
+
+
+@router.post("/test-cases/{case_id}/clone")
+async def clone_test_case(
+    request: Request,
+    case_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_login),
+    _csrf: None = Depends(require_csrf),
+) -> Response:
+    """Duplicate a case (spec.md §6 Cloning, §7).
+
+    Reuses the shared create, not a second insert path: the step numbering
+    and the author/owner defaults live there, and a clone that built its own
+    row would drift from them. What it copies is the spec's list and nothing
+    else: no external_id (it is unique, and it names ONE automation test —
+    copying it would violate the constraint or steal the original's identity),
+    no attachments (a file belongs to the case it was uploaded for), and no
+    inherited author or owner — the clone is a new case created by whoever
+    cloned it, so both are that user, consistent with 25c.
+    """
+    source = _require_case(db, case_id)
+    # name is str(200): truncate the ORIGINAL, not the prefix, so a long name
+    # still reads as a copy rather than failing the insert (spec.md §6).
+    prefix = "Copy of "
+    case = create(
+        db,
+        name=prefix + source.name[: 200 - len(prefix)],
+        prerequisites=source.prerequisites,
+        description=source.description,
+        type_id=source.type_id,
+        team_id=source.team_id,
+        is_automated=source.is_automated,
+        jira_key=source.jira_key,
+        # The source's folder belongs to the source's team, and both are
+        # copied from the same row — the "must belong to team_id" rule holds.
+        folder_id=source.folder_id,
+        # The relationship is ordered by position (spec.md §6), so this is
+        # the display order the steps must keep.
+        steps=[(step.action, step.expected_result) for step in source.steps],
+        author=user,
+        # external_id stays create's default (None): see the docstring.
+    )
+    # The flash is generated with a View link to the new case, as create does
+    # (iteration 22, section 1: the case's name stays out of the cookie), and
+    # the 303 lands back on the list — where the user is standing; the toast
+    # carries the way to the copy.
+    set_flash(request, f"TC-{case.id} cloned", href=f"/test-cases/{case.id}", label="View")
     return RedirectResponse(url="/test-cases", status_code=303)

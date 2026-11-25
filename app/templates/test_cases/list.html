@@ -18,19 +18,38 @@
 {% block content %}
 <div class="flex items-center justify-between">
   <h1 class="text-lg font-semibold text-slate-900 dark:text-slate-100">Test cases ({{ cases | length }})</h1>
-  {#- Opens the case dialog (iteration 18): a button, like the sidebar's menu
-      items (16) — a fragment has no page to land on, so there is no href. The
-      button carries the sidebar selection, so the form's Team and Folder
-      default to where you are standing instead of making you pick again. -#}
-  {{ button("New test case", variant="primary", type="button", attrs={"hx-get": new_url, "hx-target": "#case-dialog", "hx-swap": "innerHTML"}) }}
-  {#- The bulk delete's submit control (iteration 24): OUTSIDE the form it
-      reaches, wired with the form= attribute — the out-of-form submit
-      pattern the case form already uses. It is hidden when the list is
-      empty: there is nothing to select, and a dead control implies a
-      feature. -#}
-  {% if cases %}
-  {{ button("Delete", variant="destructive", type="submit", attrs={"form": "bulk-delete-form"}) }}
-  {% endif %}
+  {#- THE WRAPPER IS LOAD-BEARING, NOT DECORATION: the header is justify-between
+      with two children — the h1 and this group — so the group is anchored to
+      the right edge and the bar GROWS LEFTWARD when it appears. Without the
+      wrapper the bar would be a third child and justify-between would park
+      New test case in the middle the moment a row is ticked. Do not
+      "simplify" it away: the jump comes straight back. A hidden element is
+      display: none, so the gap collapses with the bar and there is no stray
+      space when nothing is selected. -#}
+  <div class="flex items-center gap-3">
+    {#- The selection bar (25d) REPLACES the action bar's Delete button (24):
+        the bar exists only while at least one row checkbox is ticked — the
+        hidden attribute until base.html's change listener clears it — so a
+        bar with no selection is a dead control, the same reason an empty
+        list gets none. The Delete control stays OUTSIDE the form it reaches,
+        wired with the form= attribute as before, so the bulk flow from
+        24/24b is unchanged. This is also why the row menu's Delete is
+        unambiguous: one control always means one row, the other always means
+        the selection, and neither changes meaning based on state you cannot
+        see from where you are clicking. -#}
+    {% if cases %}
+    <div id="selection-bar" class="flex items-center gap-3" hidden>
+      <span data-selection-count class="text-sm text-slate-600 dark:text-slate-300">0 selected</span>
+      {{ button("Delete", variant="destructive", type="submit", attrs={"form": "bulk-delete-form"}) }}
+    </div>
+    {% endif %}
+    {#- Opens the case dialog (iteration 18): a button, like the sidebar's
+        menu items (16) — a fragment has no page to land on, so there is no
+        href. The button carries the sidebar selection, so the form's Team
+        and Folder default to where you are standing instead of making you
+        pick again. -#}
+    {{ button("New test case", variant="primary", type="button", attrs={"hx-get": new_url, "hx-target": "#case-dialog", "hx-swap": "innerHTML"}) }}
+  </div>
 </div>
 
 {#- A GET form on purpose: it changes nothing, needs no CSRF, and the result
@@ -90,7 +109,11 @@
     <input type="checkbox" data-select-all aria-label="Select all test cases shown">
   </th>
   {%- endmacro -%}
-  {% call table(["ID", "Name", "Type", "Team", "Automated", "Jira"], select_all_header) %}
+  {#- Owner between Automated and Jira: the CSV export follows the on-screen
+      order (25c, section 3), so moving a column here means moving it there.
+      The last, empty header is the row menu's column (25d): it has no label
+      — a ⋮ is the whole affordance, and the button's aria-label names it. -#}
+  {% call table(["ID", "Name", "Type", "Team", "Automated", "Owner", "Jira", ""], select_all_header) %}
   {% for case in cases %}
   <tr>
     <td class="px-4 py-2">
@@ -109,6 +132,7 @@
       {{ badge("Manual") }}
       {% endif %}
     </td>
+    <td class="px-4 py-2">{{ case.owner.username }}</td>
     <td class="px-4 py-2">
       {% if case.jira_key %}
       {#- rstrip so a JIRA_BASE_URL typed with or without a trailing slash both work -#}
@@ -118,6 +142,43 @@
       {{ case.jira_key }}
       {% endif %}
       {% endif %}
+    </td>
+    {#- The row menu (25d, section 1), the sidebar's ⋮ menu construction
+        (15b): native popover, CSS anchor positioning, no JavaScript. Each
+        row has its OWN anchor name and popover id, keyed on the case id —
+        a shared name would send every menu to one button, and a list of
+        forty rows is where that shows up loudly. w-14 (56px) is the column
+        the size-6 button plus px-4 needs: a narrower cell would squeeze
+        Name, which just gained the Owner column in 25c. -#}
+    <td class="w-14 px-4 py-2 text-right">
+      {#- Deliberate inline-style exception (15b, as in the sidebar): the
+          anchor name is a per-row custom identifier no utility can express.
+          position-area and the fallback flip (last rows, near the viewport
+          bottom) are fixed for every row, so they stay in classes. -#}
+      <button type="button" popovertarget="row-menu-{{ case.id }}"
+              aria-label="Actions for TC-{{ case.id }}"
+              style="anchor-name: --row-menu-{{ case.id }};"
+              {#- Bare button, so its own cursor-pointer (25a², spec.md §9). -#}
+              class="flex size-6 cursor-pointer items-center justify-center rounded-md text-sm leading-none text-slate-400 hover:bg-slate-200 hover:text-slate-600 focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:text-slate-500 dark:hover:bg-slate-700 dark:hover:text-slate-300">⋮</button>
+      <div id="row-menu-{{ case.id }}" popover
+           style="position-anchor: --row-menu-{{ case.id }};"
+           class="absolute mt-1 min-w-36 rounded-lg border border-slate-200 bg-white p-1 shadow-sm dark:border-slate-700 dark:bg-slate-900 [position-area:bottom_span-left] [position-try-fallbacks:flip-block]">
+        {#- Edit opens the edit dialog: the hx-get the detail page's Edit
+            control already uses — the same fragment, the same dialog. -#}
+        <button type="button" hx-get="/test-cases/{{ case.id }}/edit" hx-target="#case-dialog" hx-swap="innerHTML"
+                class="block w-full cursor-pointer rounded-md px-3 py-1.5 text-left text-sm text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800">Edit</button>
+        {#- Clone posts, so it is a form with its CSRF token — a link would
+            be a 403. No confirmation: it destroys nothing (25d, section 1). -#}
+        <form method="post" action="/test-cases/{{ case.id }}/clone">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <button type="submit"
+                  class="block w-full cursor-pointer rounded-md px-3 py-1.5 text-left text-sm text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800">Clone</button>
+        </form>
+        {#- Deletes THIS case through 24b's single-case dialog, whatever the
+            checkboxes say — the selection bar is the selection's control. -#}
+        <button type="button" hx-get="/test-cases/{{ case.id }}/delete" hx-target="#dialog"
+                class="block w-full cursor-pointer rounded-md px-3 py-1.5 text-left text-sm text-rose-600 hover:bg-slate-100 dark:text-rose-400 dark:hover:bg-slate-800">Delete</button>
+      </div>
     </td>
   </tr>
   {% endfor %}

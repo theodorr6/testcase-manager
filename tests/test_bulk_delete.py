@@ -42,6 +42,7 @@ def _extra_case(db_session: Session, test_cases: list[TestCase]) -> TestCase:
         name="A case that must survive the bulk delete",
         type_id=source.type_id,
         team_id=source.team_id,
+        owner_id=source.author_id,
         author_id=source.author_id,
     )
     db_session.add(case)
@@ -139,7 +140,8 @@ def test_rows_carry_a_named_checkbox_and_a_named_select_all(
     bulk_form = html.index('id="bulk-delete-form"')
     table = html.index("TC-1")
     assert filter_form < bulk_form < table
-    # The Delete control sits in the action bar, outside the form it reaches.
+    # The Delete control sits in the selection bar (25d; the action bar's
+    # button it replaced was 24's), outside the form it reaches.
     match = re.search(r'<button[^>]*form="bulk-delete-form"[^>]*>', html)
     assert match, "the Delete control must reach the form via the form= attribute"
     # 24b: with JavaScript the same form posts through HTMX into the shared

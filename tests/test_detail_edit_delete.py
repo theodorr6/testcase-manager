@@ -132,9 +132,12 @@ def test_detail_shows_fields_labels_steps_and_author(
     positions = [html.find(step.action) for step in steps]
     assert all(position >= 0 for position in positions), "every step action must render"
     assert positions == sorted(positions)
-    # Footer: who created it.
+    # Footer: who created it, and who owns it — labelled, because a second
+    # unlabelled name next to two others would not say which is which
+    # (25c, section 3).
     (author,) = db_session.scalars(select(User).where(User.username == "author")).all()
     assert author.username in html
+    assert f"Owned by {author.username}" in html
 
 
 def test_detail_still_serves_vendored_htmx(
@@ -245,17 +248,20 @@ def test_valid_update_changes_fields(
     assert stepped_case.jira_key == "QA-2003"
 
 
-def test_update_sets_updated_by_and_keeps_author(
+def test_update_sets_updated_by_and_keeps_author_and_owner(
     authed_client: TestClient, db_session: Session, stepped_case: TestCase
 ) -> None:
     author = db_session.get(User, stepped_case.author_id)
     editor = _signed_in_user(db_session)
     assert author.id != editor.id, "the assertion needs two distinguishable users"
 
+    # Edited by the OTHER user on purpose: that is the case that would catch
+    # an update that quietly re-owns the case on save (25c, section 2).
     _update(authed_client, stepped_case, name="Edited by the second user")
 
     db_session.expire_all()
     assert stepped_case.author_id == author.id
+    assert stepped_case.owner_id == author.id
     assert stepped_case.updated_by_id == editor.id
 
 

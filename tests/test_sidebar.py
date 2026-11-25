@@ -84,6 +84,7 @@ def _case(db_session: Session, team: Team, name: str, folder: Folder | None = No
         type_id=smoke.id,
         team_id=team.id,
         folder_id=folder.id if folder else None,
+        owner_id=author.id,
         author_id=author.id,
     )
     db_session.add(case)
@@ -386,11 +387,12 @@ def test_four_empty_states_are_four_different_messages(
 # --- query budget -------------------------------------------------------------------
 
 
-def test_query_count_flat_across_folder_count(
+def test_query_count_flat_across_folder_and_case_counts(
     authed_client: TestClient, db_session: Session, db_engine: Engine
 ) -> None:
     scale = _team(db_session, "Scale")
     _folder(db_session, scale, "F1")
+    _case(db_session, scale, "C1")
     statements: list[str] = []
 
     def record(
@@ -413,11 +415,15 @@ def test_query_count_flat_across_folder_count(
         return len(statements)
 
     with_one_folder = page_statement_count()
-    # Nine more folders on the same team: the sidebar must not take a
-    # query per folder, and the page must not take a different number
-    # of queries at all.
+    # Nine more folders on the same team and nine more cases on top of the
+    # first: the sidebar must not take a query per folder, the list's
+    # per-row relationships (type, team, owner, author) must stay eager �
+    # a per-row query would grow the count with the ROW count, not just
+    # the folder count (25c, section 3) � and the page must not take a
+    # different number of queries at all.
     for number in range(2, 11):
         db_session.add(Folder(team_id=scale.id, name=f"F{number}"))
+        _case(db_session, scale, f"C{number}")
     db_session.commit()
     assert page_statement_count() == with_one_folder
 

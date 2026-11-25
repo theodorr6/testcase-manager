@@ -69,6 +69,30 @@
           row.checked = box.checked;
         }
       });
+
+      // The list's selection bar (25d): shown while at least one row checkbox
+      // is ticked, with the running count — the old action-bar Delete button
+      // is gone. The app requires JavaScript (spec.md §4), so a hidden bar
+      // is the whole story; there is no fallback to design. Same delegated
+      // pattern as the select-all: it must survive a list re-render. A row
+      // box changed itself, so its count refresh runs now; the select-all
+      // ticks the row boxes in the handler ABOVE, which runs after this one,
+      // so its refresh waits a microtask until the ticks have happened.
+      document.addEventListener("change", (event) => {
+        const box = event.target;
+        if (!(box instanceof HTMLInputElement) || (box.name !== "case_id" && !box.hasAttribute("data-select-all"))) return;
+        const form = box.closest("form");
+        const bar = document.getElementById("selection-bar");
+        const count = bar?.querySelector("[data-selection-count]");
+        if (!form || !bar || !count) return;
+        const refresh = () => {
+          const n = form.querySelectorAll('input[name="case_id"]:checked').length;
+          count.textContent = n + " selected";
+          bar.hidden = n === 0;
+        };
+        if (box.hasAttribute("data-select-all")) queueMicrotask(refresh);
+        else refresh();
+      });
     </script>
   </head>
   <body class="bg-slate-50 font-sans text-sm text-slate-700 dark:bg-slate-950 dark:text-slate-200">

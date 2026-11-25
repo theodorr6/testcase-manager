@@ -37,7 +37,13 @@ def _make_case(session: Session, name: str = "Log in as admin") -> TestCase:
     user = _make_user(session)
     team = _make_team(session)
     type_ = _make_type(session)
-    case = TestCase(name=name, type_id=type_.id, team_id=team.id, author_id=user.id)
+    case = TestCase(
+        name=name,
+        type_id=type_.id,
+        team_id=team.id,
+        owner_id=user.id,
+        author_id=user.id,
+    )
     session.add(case)
     session.flush()
     return case
@@ -116,7 +122,15 @@ def test_deleting_test_case_deletes_steps(db_session: Session) -> None:
 
 def test_nonexistent_team_id_raises(db_session: Session) -> None:
     user = _make_user(db_session)
-    db_session.add(TestCase(name="Bad team", type_id=1, team_id=999999, author_id=user.id))
+    db_session.add(
+        TestCase(
+            name="Bad team",
+            type_id=1,
+            team_id=999999,
+            owner_id=user.id,
+            author_id=user.id,
+        )
+    )
     with pytest.raises(IntegrityError):
         db_session.flush()
 

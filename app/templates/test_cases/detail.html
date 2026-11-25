@@ -121,7 +121,11 @@
 
 <p class="mt-4 text-xs text-slate-500 dark:text-slate-400">
   {#- SQLite hands these back naive; they are UTC (progress.md, Known issues). -#}
+  {#- "Owned by" on purpose (25c, section 3): owner and author are two
+      different things (spec.md §6), and a second unlabelled name next to
+      two others would not say which is which. -#}
   Created by {{ case.author.username }} on {{ case.created_at.strftime("%d %b %Y, %H:%M") }} UTC
+  · Owned by {{ case.owner.username }}
   {% if case.updated_by %}
   · Last updated by {{ case.updated_by.username }} on {{ case.updated_at.strftime("%d %b %Y, %H:%M") }} UTC
   {% endif %}

@@ -221,7 +221,7 @@ def test_valid_submission_creates_case_and_refreshes(
     assert case.team_id == team.id
 
 
-def test_author_and_updated_by_are_the_signed_in_user(
+def test_author_owner_and_updated_by_are_the_signed_in_user(
     authed_client: TestClient, db_session: Session, team: Team
 ) -> None:
     # authed_client signs in as the user it creates itself; the `user` fixture
@@ -230,6 +230,9 @@ def test_author_and_updated_by_are_the_signed_in_user(
     (case,) = _created(db_session)
     (owner,) = db_session.scalars(select(User)).all()
     assert case.author_id == owner.id
+    # A new case is owned by whoever created it (spec.md §6), with no form
+    # field for it: the dialog does not ask (25c, section 2).
+    assert case.owner_id == owner.id
     assert case.updated_by_id == owner.id
 
 

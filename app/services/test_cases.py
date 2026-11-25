@@ -25,8 +25,10 @@ def search(
 
     No arguments means everything: the unfiltered list is just search(db). An
     absent filter is left out of the query entirely rather than expressed as a
-    tautology. type, team and author are eager-loaded for the same reason as
-    the old list_all: the list template reads all three per row.
+    tautology. type, team, author and owner are eager-loaded for the same
+    reason as the old list_all: the list template reads all four per row, and
+    a relationship the template reads per row is one query per row unless it
+    is loaded up front.
 
     `q` matches name or description case-insensitively. Both sides are
     lowercased explicitly — SQLite's LIKE is case-insensitive for ASCII today,
@@ -37,6 +39,7 @@ def search(
     stmt = select(TestCase).options(
         selectinload(TestCase.type),
         selectinload(TestCase.team),
+        selectinload(TestCase.owner),
         selectinload(TestCase.author),
     )
     conditions = []
@@ -94,6 +97,10 @@ def create(
     Steps arrive in submitted order and are numbered 1..n here: the unique
     (test_case_id, position) pair needs contiguous positions, and a gap would
     break the display order (spec.md §6).
+
+    owner_id is not an argument: a new case is owned by whoever created it
+    (spec.md §6), and update never touches it either — reassigning is 25e's
+    job, in place, from the list.
     """
     case = TestCase(
         name=name,
@@ -105,6 +112,7 @@ def create(
         jira_key=jira_key,
         folder_id=folder_id,
         external_id=external_id,
+        owner_id=author.id,
         author_id=author.id,
         updated_by_id=author.id,
         steps=_numbered_steps(steps),
@@ -127,13 +135,14 @@ def get(db: Session, case_id: int) -> TestCase | None:
     """A test case by id, with everything the detail and edit pages read.
 
     Eager loading for the same reason as search, plus the steps and the
-    last editor the detail footer shows.
+    owner and last editor the detail footer shows.
     """
     stmt = (
         select(TestCase)
         .options(
             selectinload(TestCase.type),
             selectinload(TestCase.team),
+            selectinload(TestCase.owner),
             selectinload(TestCase.author),
             selectinload(TestCase.updated_by),
             selectinload(TestCase.steps),
@@ -170,6 +179,10 @@ def update(
     chance, and an INSERT can land before the old row's DELETE and break the
     unique constraint. updated_at is the model's onupdate, so it is never set
     here.
+
+    owner_id is deliberately absent: editing a case does not reassign it,
+    and an update that quietly re-owns on save is the kind of thing nobody
+    notices until the wrong person is chased about a failing test (25c).
     """
     case.name = name
     case.prerequisites = prerequisites

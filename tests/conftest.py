@@ -165,6 +165,7 @@ def test_cases(db_session: Session) -> list[TestCase]:
             team_id=payments.id,
             is_automated=True,
             jira_key="QA-1001",
+            owner_id=author.id,
             author_id=author.id,
         ),
         TestCase(
@@ -173,6 +174,7 @@ def test_cases(db_session: Session) -> list[TestCase]:
             team_id=identity.id,
             is_automated=False,
             jira_key="QA-2002",
+            owner_id=author.id,
             author_id=author.id,
         ),
         TestCase(
@@ -181,6 +183,7 @@ def test_cases(db_session: Session) -> list[TestCase]:
             team_id=payments.id,
             is_automated=False,
             jira_key=None,
+            owner_id=author.id,
             author_id=author.id,
         ),
     ]

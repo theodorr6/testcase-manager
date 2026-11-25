@@ -70,6 +70,7 @@ def test_q_matches_description(
             description="Verifies the cart survives a slow payments gateway",
             type_id=sanity.id,
             team_id=payments.id,
+            owner_id=author.author_id,
             author_id=author.author_id,
         )
     )
@@ -116,6 +117,7 @@ def test_literal_percent_in_q_matches_only_that_case(
             name="Load test: 100% of requests succeed",
             type_id=smoke.id,
             team_id=payments.id,
+            owner_id=author.author_id,
             author_id=author.author_id,
         )
     )

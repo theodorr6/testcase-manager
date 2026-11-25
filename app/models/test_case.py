@@ -36,6 +36,9 @@ class TestCase(Base):
     # test is the state this column exists to prevent (spec.md §6). SQLite
     # treats NULLs as distinct, so web-created cases never collide.
     external_id: Mapped[str | None] = mapped_column(String(200), nullable=True, unique=True)
+    # NOT NULL with no ondelete behaviour: users are deactivated, never
+    # deleted (spec.md §6), so the row an owner points at always exists.
+    owner_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
     author_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
     updated_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
@@ -48,12 +51,13 @@ class TestCase(Base):
         nullable=False,
     )
 
-    # Two columns point at users.id, so SQLAlchemy needs the path told to it.
+    # Three columns point at users.id, so SQLAlchemy needs the path told to it.
     type: Mapped[TestCaseType] = relationship()
     team: Mapped[Team] = relationship()
     # Paired with Folder.cases: both sides of one foreign key, so an
     # assignment through either keeps the other side's collection in sync.
     folder: Mapped[Folder | None] = relationship(back_populates="cases")
+    owner: Mapped[User] = relationship(foreign_keys=[owner_id])
     author: Mapped[User] = relationship(foreign_keys=[author_id])
     updated_by: Mapped[User | None] = relationship(foreign_keys=[updated_by_id])
     steps: Mapped[list["TestStep"]] = relationship(
