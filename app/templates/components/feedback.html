@@ -29,7 +29,9 @@
     {%- if href %}
     <a href="{{ href }}" class="font-medium text-indigo-600 hover:underline dark:text-indigo-400">{{ label or "View" }}</a>
     {%- endif %}
-    <button type="button" class="text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300" aria-label="Dismiss"
+    {#- Bare button, so its own cursor-pointer: the v4 preflight reason lives
+        on the button macro (25a², spec.md §9). -#}
+    <button type="button" class="cursor-pointer text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300" aria-label="Dismiss"
             onclick="this.closest('[data-toast]').remove()">&times;</button>
   </div>
 </div>

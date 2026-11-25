@@ -120,8 +120,10 @@
                 popover submits normally — no JavaScript, no link. -#}
             <form method="post" action="/logout">
               <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              {#- Bare button, so its own cursor-pointer: the v4 preflight
+                  reason lives on the button macro (25a², spec.md §9). -#}
               <button type="submit"
-                      class="block w-full rounded-md px-3 py-1.5 text-left text-sm text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800">Sign out</button>
+                      class="block w-full cursor-pointer rounded-md px-3 py-1.5 text-left text-sm text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800">Sign out</button>
             </form>
           </div>
           {#- The theme toggle (23a, section 3): a form, not a script. The

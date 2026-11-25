@@ -30,9 +30,11 @@ block w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm tex
 
 {#- Used standalone, never inside field(): it emits its own <label>, and nested labels are invalid HTML. -#}
 {% macro checkbox(name, label, checked=False) -%}
-{#- 25a: the label is the click target (clicking it toggles the box), so it
-    carries the hover — text-slate-900 → dark:text-slate-100, the §9 pair. -#}
-<label class="inline-flex items-center gap-2 text-sm text-slate-700 hover:text-slate-900 dark:text-slate-200 dark:hover:text-slate-100">
+{#- No hover on the label (25a², spec.md §9): clicking it toggles the box,
+    but it is a form input's label, and a highlight says something is about
+    to change, which is not true — the affordance of a fill target is the
+    native pointer and the focus ring, not a colour. -#}
+<label class="inline-flex items-center gap-2 text-sm text-slate-700 dark:text-slate-200">
   <input type="checkbox" name="{{ name }}" id="{{ name }}" {% if checked %}checked {% endif %}class="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-2 focus:ring-indigo-500 focus:outline-none dark:border-slate-600 dark:text-indigo-400">
   {{ label }}
 </label>
