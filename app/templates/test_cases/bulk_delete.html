@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% from "components/buttons.html" import button, link_button, nav_link %}
+
+{% block title %}Delete test cases — Test Case Manager{% endblock %}
+
+{% block nav %}
+{{ nav_link("Test cases", href="/test-cases", active=True) }}
+{% endblock %}
+
+{% block content %}
+{#- The confirmation for a selection of cases (iteration 24): the same
+    real-page pattern as the single-case confirm_delete — it works without
+    JavaScript, and spec.md §2's no-soft-deletes means this cannot be
+    undone. -#}
+<div class="mt-4 max-w-xl rounded-lg border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-900">
+  <h1 class="text-lg font-semibold text-slate-900 dark:text-slate-100">
+    Delete {{ case_ids | length }} test case{{ "s" if case_ids | length != 1 else "" }}?
+  </h1>
+  {#- The count only, no names (DECISIONS.md 2026-11-25): the trade was
+      decided by the human and recorded — a count cannot catch a wrong
+      selection, and that is the line to revisit if one ever happens. -#}
+  <p class="mt-1 text-sm text-rose-600 dark:text-rose-400">This cannot be undone. The cases, their steps and their files are deleted for good.</p>
+  <form method="post" action="/test-cases/bulk-delete/confirm" class="mt-4">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    {#- The return target for Cancel and the post-delete redirect. It is
+        attacker-influenced, so the confirm step validates it with the
+        shared guard (app/web/redirects.py) rather than trusting the
+        value this page carries. -#}
+    <input type="hidden" name="next" value="{{ next_path }}">
+    {#- The selection rides hidden fields: nothing lands in a URL, so this
+        page cannot be linked or prefetched into existence. -#}
+    {% for case_id in case_ids %}
+    <input type="hidden" name="case_id" value="{{ case_id }}">
+    {% endfor %}
+    <div class="flex items-center gap-2">
+      {{ button("Delete", variant="destructive") }}
+      {{ link_button("Cancel", href=next_path) }}
+    </div>
+  </form>
+</div>
+{% endblock %}

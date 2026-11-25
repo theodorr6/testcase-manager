@@ -22,6 +22,9 @@ __pycache__/
 # Generated Tailwind output
 app/static/css/app.css
 
+# Process ids from background smoke runs (`echo $! > pid`)
+pid
+
 # Editors
 .idea/
 .vscode/

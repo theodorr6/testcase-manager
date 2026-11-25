@@ -31,6 +31,7 @@ from app.services import folders as folders_service
 from app.services.test_cases import create, delete, get, search, update
 from app.web.deps import require_csrf, require_login
 from app.web.forms import AttachmentUploadForm, TestCaseForm, field_errors
+from app.web.redirects import safe_next
 from app.web.templates import render, set_flash, templates
 
 router = APIRouter()
@@ -507,6 +508,22 @@ async def list_page(
     user: User = Depends(require_login),
 ) -> HTMLResponse:
     filters = _filters_from_query(db, request.query_params)
+    return _render_list(request, db, filters, user)
+
+
+def _render_list(
+    request: Request,
+    db: Session,
+    filters: ListFilters,
+    user: User,
+    message: str | None = None,
+) -> HTMLResponse:
+    """The list page for the given filters (iteration 24).
+
+    message is the one-shot inline notice the bulk delete steps drop here
+    when there is nothing selected — the list re-rendered, not a
+    confirmation for zero.
+    """
     cases = search(
         db,
         q=filters.q,
@@ -593,6 +610,7 @@ async def list_page(
             "selected_team_id": filters.team_id,
             "selected_folder_id": filters.folder_id,
             "selected_unfiled": filters.unfiled,
+            "bulk_delete_message": message,
         },
         user=user,
     )
@@ -976,6 +994,108 @@ def _step_line(position: int, step: TestStep) -> str:
     if step.expected_result:
         return f"{position}. {step.action} → {step.expected_result}"
     return f"{position}. {step.action}"
+
+
+def _case_ids(form: FormData) -> list[int]:
+    """The posted case_id values as distinct ints; broken values dropped.
+
+    A hand-built request may carry anything: a non-integer is ignored
+    rather than 500ing, and duplicates collapse (a checkbox per row makes
+    them impossible from the page itself).
+    """
+    ids: list[int] = []
+    for raw in form.getlist("case_id"):
+        try:
+            value = int(raw)
+        except ValueError:
+            continue
+        if value not in ids:
+            ids.append(value)
+    return ids
+
+
+# The one-shot notice for an empty (or all-broken) selection: it re-renders
+# the list, never a confirmation page for zero.
+BULK_DELETE_EMPTY_MESSAGE = "Select at least one test case before deleting."
+
+
+@router.post("/test-cases/bulk-delete", response_class=HTMLResponse)
+async def bulk_delete_confirm(
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_login),
+    _csrf: None = Depends(require_csrf),
+) -> HTMLResponse:
+    """Step 1 of the bulk delete: the selection becomes a confirmation page
+    (spec.md §7, iteration 24).
+
+    Registered before /test-cases/{case_id}: in registration order the
+    literal path must not be tried as an int id (the symptom is a 422), the
+    same rule step-row and export.csv follow.
+    """
+    form = await request.form()
+    ids = _case_ids(form)
+    if not ids:
+        return _render_list(
+            request,
+            db,
+            _filters_from_query(db, request.query_params),
+            user,
+            message=BULK_DELETE_EMPTY_MESSAGE,
+        )
+    # Count only, no names: the decision on record (DECISIONS.md 2026-11-25).
+    # next goes through the shared guard (iteration 24, section 3) — and the
+    # confirm step validates it again, because a confirmation page can be
+    # edited before it is submitted.
+    return render(
+        request,
+        "test_cases/bulk_delete.html",
+        {"case_ids": ids, "next_path": safe_next(str(form.get("next") or ""))},
+        user=user,
+    )
+
+
+@router.post("/test-cases/bulk-delete/confirm")
+async def bulk_delete_execute(
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_login),
+    _csrf: None = Depends(require_csrf),
+) -> Response:
+    """Step 2: delete the selection (spec.md §7, iteration 24).
+
+    Registered before /test-cases/{case_id}/delete, for the same reason as
+    the step-1 route above.
+    """
+    form = await request.form()
+    ids = _case_ids(form)
+    next_path = safe_next(str(form.get("next") or ""))
+    if not ids:
+        # A hand-built POST: the confirmation only ever renders with at
+        # least one id, but this must not 500 and must not delete.
+        return _render_list(
+            request,
+            db,
+            _filters_from_query(db, request.query_params),
+            user,
+            message=BULK_DELETE_EMPTY_MESSAGE,
+        )
+    # Per case, through the single-case path: the attachment rows and FILES
+    # go with them, and the commit-then-unlink ordering (20a) is preserved.
+    # A case someone else deleted between the two steps is skipped, not an
+    # error — and the flash counts what actually went, not what was posted.
+    deleted = 0
+    for case_id in ids:
+        case = get(db, case_id)
+        if case is None:
+            continue
+        delete(db, case)
+        deleted += 1
+    set_flash(
+        request,
+        "1 test case deleted" if deleted == 1 else f"{deleted} test cases deleted",
+    )
+    return RedirectResponse(url=next_path, status_code=303)
 
 
 def _require_case(db: Session, case_id: int):

@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% from "components/badges.html" import badge %}
 {% from "components/buttons.html" import button, link, link_button, nav_link %}
+{% from "components/feedback.html" import alert %}
 {% from "components/forms.html" import select, text_input %}
 {% from "components/sidebar.html" import sidebar %}
 {% from "components/tables.html" import table, empty_state %}
@@ -27,6 +28,14 @@
       button carries the sidebar selection, so the form's Team and Folder
       default to where you are standing instead of making you pick again. -#}
   {{ button("New test case", variant="primary", type="button", attrs={"hx-get": new_url, "hx-target": "#case-dialog", "hx-swap": "innerHTML"}) }}
+  {#- The bulk delete's submit control (iteration 24): OUTSIDE the form it
+      reaches, wired with the form= attribute — the out-of-form submit
+      pattern the case form already uses. It is hidden when the list is
+      empty: there is nothing to select, and a dead control implies a
+      feature. -#}
+  {% if cases %}
+  {{ button("Delete", variant="destructive", type="submit", attrs={"form": "bulk-delete-form"}) }}
+  {% endif %}
 </div>
 
 {#- A GET form on purpose: it changes nothing, needs no CSRF, and the result
@@ -58,11 +67,37 @@
 <p class="mt-3 text-sm text-slate-500 dark:text-slate-400">{{ cases | length }} filtered test case{{ "s" if cases | length != 1 else "" }}</p>
 {% endif %}
 
+{% if bulk_delete_message %}
+<div class="mt-4">{{ alert(bulk_delete_message, variant="info") }}</div>
+{% endif %}
+
 {% if cases %}
 <div class="mt-4">
-  {% call table(["ID", "Name", "Type", "Team", "Automated", "Jira"]) %}
+  {#- The bulk delete's form (iteration 24): a SIBLING of the filter form
+      above, never nested inside it — a nested form is invalid HTML and the
+      browser would drop this one, so Delete would silently filter instead.
+      Each row checkbox posts its id under the repeated name case_id; the
+      header's select-all carries no name, so it selects only in the
+      browser and submits nothing of its own. -#}
+  <form method="post" action="/test-cases/bulk-delete" id="bulk-delete-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    {#- Where Cancel and the post-delete redirect return: this list, filter
+        included. Attacker-influenced — the routes validate it with the
+        shared guard (app/web/redirects.py), as the theme toggle does. -#}
+    <input type="hidden" name="next" value="{{ request.url.path }}{% if request.url.query %}?{{ request.url.query }}{% endif %}">
+  {%- macro select_all_header() -%}
+  <th class="w-10 px-4 py-2 text-left">
+    <input type="checkbox" data-select-all aria-label="Select all test cases shown">
+  </th>
+  {%- endmacro -%}
+  {% call table(["ID", "Name", "Type", "Team", "Automated", "Jira"], select_all_header) %}
   {% for case in cases %}
   <tr>
+    <td class="px-4 py-2">
+      {#- Accessible name says WHICH case: a bare checkbox in a row is
+          ambiguous to everyone, not only to a screen reader. -#}
+      <input type="checkbox" name="case_id" value="{{ case.id }}" aria-label="Select TC-{{ case.id }}">
+    </td>
     <td class="px-4 py-2">TC-{{ case.id }}</td>
     <td class="px-4 py-2">{{ link(case.name, "/test-cases/" ~ case.id) }}</td>
     <td class="px-4 py-2">{{ badge(case.type.name) }}</td>
@@ -87,6 +122,7 @@
   </tr>
   {% endfor %}
   {% endcall %}
+  </form>
 </div>
 {% elif has_filters %}
 <div class="mt-4">

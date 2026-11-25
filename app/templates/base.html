@@ -53,6 +53,22 @@
         });
         list.replaceChildren(...items);
       });
+
+      // The test case list's select-all (iteration 24): ticks or unticks
+      // every row checkbox in its form. This is the ONLY part of the bulk
+      // delete that needs JavaScript — without it the header control does
+      // nothing, and selecting rows one by one still works
+      // (DECISIONS.md 2026-11-25). Delegated listener, the established
+      // pattern in this page: it must not die if the list re-renders.
+      document.addEventListener("change", (event) => {
+        const box = event.target;
+        if (!(box instanceof HTMLInputElement) || !box.hasAttribute("data-select-all")) return;
+        const form = box.closest("form");
+        if (!form) return;
+        for (const row of form.querySelectorAll('input[name="case_id"]')) {
+          row.checked = box.checked;
+        }
+      });
     </script>
   </head>
   <body class="bg-slate-50 font-sans text-sm text-slate-700 dark:bg-slate-950 dark:text-slate-200">

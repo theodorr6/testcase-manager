@@ -10,6 +10,7 @@ from app.db.session import get_db
 from app.models.user import User
 from app.services.users import authenticate
 from app.web.deps import get_current_user, require_csrf, require_login
+from app.web.redirects import safe_next
 from app.web.templates import render
 
 router = APIRouter()
@@ -81,22 +82,10 @@ async def theme_toggle(
     # in which case force light. _resolved_theme makes the same call about
     # a junk value: to the toggle it is absent too.
     value = "light" if request.cookies.get("theme") == "dark" else "dark"
-    next_path = str(form.get("next") or "")
-    # A valid redirect target is a path: it starts with / but the second
-    # character may be neither / nor \\. Both make a protocol-relative URL —
-    # //evil.example obviously, and /\evil.example too, because browsers
-    # normalise backslashes to forward slashes in URLs: the check that only
-    # rejects // is the classic bypass, and the backslash half is the part
-    # nobody remembers. Control characters are refused as well: a newline in
-    # the Location header can be split into a second, attacker-chosen header
-    # by a lenient consumer. Anything that fails the check goes to the list.
-    if (
-        not next_path.startswith("/")
-        or len(next_path) > 1
-        and next_path[1] in "/\\"
-        or any(ord(c) < 32 or ord(c) == 127 for c in next_path)
-    ):
-        next_path = "/test-cases"
+    # The guard is shared with the bulk delete (iteration 24): one
+    # implementation, in app/web/redirects.py — the comment explaining the
+    # backslash normalisation travels with it.
+    next_path = safe_next(str(form.get("next") or ""))
     response = RedirectResponse(url=next_path, status_code=303)
     response.set_cookie(
         "theme",
