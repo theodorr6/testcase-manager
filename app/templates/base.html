@@ -78,6 +78,26 @@
       // box changed itself, so its count refresh runs now; the select-all
       // ticks the row boxes in the handler ABOVE, which runs after this one,
       // so its refresh waits a microtask until the ticks have happened.
+      // The inline cell editor's Escape (25e, section 3): cancels without a
+      // request. The editor route sends the display cell it replaced in a
+      // <template>, and Escape swaps that back. The input's blur trigger is
+      // removed BEFORE the swap: restoring would blur the field, and a blur
+      // that still carried its trigger would fire a save with the un-escaped
+      // value — the very request Escape is cancelling. Delegated, like the
+      // rest of this page's script: the editor arrives in the DOM after load.
+      document.addEventListener("keydown", (event) => {
+        if (event.key !== "Escape") return;
+        const editor = event.target.closest?.("[data-cell-editor]");
+        if (!editor) return;
+        const td = editor.closest("td");
+        const original = editor.querySelector("[data-cell-original]");
+        if (!td || !original) return;
+        const control = editor.querySelector("select, input[type='text']");
+        if (control) control.removeAttribute("hx-trigger");
+        td.replaceChildren(...original.content.cloneNodes());
+        td.querySelector("button")?.focus();
+      });
+
       document.addEventListener("change", (event) => {
         const box = event.target;
         if (!(box instanceof HTMLInputElement) || (box.name !== "case_id" && !box.hasAttribute("data-select-all"))) return;

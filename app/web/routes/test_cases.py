@@ -28,9 +28,10 @@ from app.models.test_case_type import TestCaseType
 from app.models.user import User
 from app.services import attachments as attachments_service
 from app.services import folders as folders_service
-from app.services.test_cases import create, delete, get, search, update
+from app.services import users as users_service
+from app.services.test_cases import create, delete, get, search, update, update_cell
 from app.web.deps import require_csrf, require_login
-from app.web.forms import AttachmentUploadForm, TestCaseForm, field_errors
+from app.web.forms import AttachmentUploadForm, CellJiraKeyForm, TestCaseForm, field_errors
 from app.web.redirects import safe_next
 from app.web.templates import render, set_flash, templates
 
@@ -1253,6 +1254,167 @@ async def update_test_case(
     # save is worse than one that does neither (DECISIONS.md 2026-11-24).
     set_flash(request, f"TC-{case.id} updated", href=f"/test-cases/{case.id}", label="View")
     return Response(content="", headers={"HX-Refresh": "true"})
+
+
+# The inline-editable fields (spec.md §6, Inline editing). The allowlist is
+# the mapping: a field not in it has no route — the 404 is the answer, and
+# nothing here may look a column up by attribute name from {field}: that would
+# make every model column writable from a URL, author_id and created_at
+# included (25e, section 1). Each field keeps its own
+# small save path because each validates differently (25e, section 2).
+CELL_FIELDS = ("type_id", "is_automated", "owner_id", "jira_key")
+
+# The Automated cell's rows: two options, kept a select on purpose so all four
+# cells behave identically — one interaction to learn (25e, section 2).
+AUTOMATED_CELL_OPTIONS = [("false", "Manual"), ("true", "Automated")]
+
+
+def _allow_if_current(db: Session, model: type, raw: str, current_id: int):
+    """The row behind a posted id: an active row, or the case's OWN row when it
+    has since been deactivated.
+
+    The rule the dialog's form uses (iteration 8a): a case never loses its
+    type or owner because someone retired the row, and a posted id for any
+    other inactive row — or a broken one — is a field error, not a 500.
+    """
+    try:
+        row_id = int(raw)
+    except ValueError:
+        return None
+    row = db.get(model, row_id)
+    if row is None or (not row.is_active and row.id != current_id):
+        return None
+    return row
+
+
+def _owner_options(db: Session, case: TestCase) -> list[tuple[int, str]]:
+    """Active users in the admin list's order (username, lowercase), plus the
+    case's own owner when they have since been deactivated — the same rule the
+    team picker uses (spec.md §6)."""
+    options = [(u.id, u.username) for u in users_service.list_all(db) if u.is_active]
+    if not any(value == case.owner_id for value, _ in options):
+        owner = db.get(User, case.owner_id)
+        if owner is not None:
+            options.append((owner.id, f"{owner.username} (inactive)"))
+    return options
+
+
+def _cell_context(
+    db: Session, case: TestCase, field: str, value: str, error: str | None
+) -> dict[str, object]:
+    """Everything the editor fragment needs, for the GET and the 400 re-render."""
+    if field == "type_id":
+        # The form's own rule: active types, plus the case's own deactivated
+        # one, marked — the same options the edit dialog offers (8a, section 4).
+        options = _form_options(db, case)[0]
+    elif field == "owner_id":
+        options = _owner_options(db, case)
+    else:
+        options = AUTOMATED_CELL_OPTIONS
+    return {
+        "case": case,
+        "field": field,
+        "value": value,
+        "options": options,
+        "error": error,
+        "jira_base_url": get_settings().JIRA_BASE_URL,
+    }
+
+
+def _validated_cell_value(
+    db: Session, case: TestCase, field: str, raw: str
+) -> tuple[object, str | None]:
+    """A posted cell value, validated the way the dialog validates it, or the
+    error that re-renders the editor (25e, section 4)."""
+    if field == "type_id":
+        if test_type := _allow_if_current(db, TestCaseType, raw, case.type_id):
+            return test_type.id, None
+        return None, "Choose an active type."
+    if field == "is_automated":
+        if raw not in ("true", "false"):
+            return None, "Choose Automated or Manual."
+        return raw == "true", None
+    if field == "owner_id":
+        if owner := _allow_if_current(db, User, raw, case.owner_id):
+            return owner.id, None
+        return None, "Choose an active user."
+    # jira_key: the dialog's own rule — trim, empty → None, 40 characters or
+    # fewer. The shared validator, not a second rule written for the URL
+    # (25e, section 2).
+    try:
+        return CellJiraKeyForm(jira_key=raw).jira_key, None
+    except ValidationError as exc:
+        return None, field_errors(exc)["jira_key"]
+
+
+@router.get("/test-cases/{case_id}/cell/{field}", response_class=HTMLResponse)
+async def cell_editor(
+    request: Request,
+    case_id: int,
+    field: str,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_login),
+) -> HTMLResponse:
+    """The editor for one cell (spec.md §7, 25e) — a fragment that swaps into
+    the row's <td>: page=False, so it must not pop the flash (iteration 22)."""
+    if field not in CELL_FIELDS:
+        # The route does not exist for this field: a 404, not a 400 (25e, §1).
+        raise HTTPException(status_code=404, detail="Not found")
+    case = _require_case(db, case_id)
+    # The select's current value, as a string: the macro compares by str, and
+    # the editor must open with what is saved selected.
+    if field == "jira_key":
+        value = case.jira_key or ""
+    elif field == "is_automated":
+        value = "true" if case.is_automated else "false"
+    elif field == "type_id":
+        value = str(case.type_id)
+    else:
+        value = str(case.owner_id)
+    return render(
+        request, "test_cases/_cell.html", _cell_context(db, case, field, value, None),
+        user=user, page=False,
+    )
+
+
+@router.post("/test-cases/{case_id}/cell/{field}", response_class=HTMLResponse)
+async def save_cell(
+    request: Request,
+    case_id: int,
+    field: str,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_login),
+    _csrf: None = Depends(require_csrf),
+) -> HTMLResponse:
+    """Save one field (spec.md §7, 25e) and answer with the cell, displayed.
+
+    A validation failure answers the EDITOR again, with the error visible,
+    still in place, at 400 — the shape the dialogs use. It must not swap in
+    the display cell, which would silently discard what was typed (25e, §4).
+    """
+    if field not in CELL_FIELDS:
+        raise HTTPException(status_code=404, detail="Not found")
+    case = _require_case(db, case_id)
+    form = await request.form()
+    raw = str(form.get("value", ""))
+    value, error = _validated_cell_value(db, case, field, raw)
+    if error is not None:
+        return render(
+            request, "test_cases/_cell.html", _cell_context(db, case, field, raw, error),
+            user=user, status_code=400, page=False,
+        )
+    # The write goes through the service, with the editor recorded exactly as a
+    # dialog save's (25e, section 4): the route owns no write of its own.
+    update_cell(db, case, field=field, value=value, editor=user)
+    # "The cell, displayed": the same macro the list row renders, so the two
+    # sides of the swap cannot drift.
+    return render(
+        request,
+        "test_cases/_cell_display.html",
+        {"case": case, "field": field, "jira_base_url": get_settings().JIRA_BASE_URL},
+        user=user,
+        page=False,
+    )
 
 
 @router.get("/test-cases/{case_id}/attachments/{attachment_id}")

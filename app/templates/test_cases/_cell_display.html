@@ -1,0 +1,5 @@
+{% from "test_cases/_cells.html" import cell_button %}
+{#- The answer to a cell save (25e): "the cell, displayed" — the list's own
+    macro, so the display the swap lands on and the row already show the same
+    thing. A fragment: page=False at the route (iteration 22). -#}
+{{ cell_button(case, field, jira_base_url) }}

@@ -206,6 +206,45 @@ def update(
     return case
 
 
+def update_cell(
+    db: Session,
+    case: TestCase,
+    *,
+    field: str,
+    value: object,
+    editor: User,
+) -> TestCase:
+    """Set ONE field of a case and record the editor (25e, section 4).
+
+    An inline change is an edit: updated_by and updated_at move exactly as a
+    dialog save's do — a case that silently keeps a stale "last edited by" is
+    worse than one that is not editable here at all. The commit/refresh is the
+    same single write the dialog's update uses, so the route adds no write of
+    its own.
+
+    field is an explicit table, one entry per inline-editable field
+    (spec.md §6): never an attribute name looked up from the URL, which would
+    make every model column writable from a URL — author_id and created_at
+    included. The route's allowlist decides whether the route
+    exists; this guard keeps the service honest if a second caller appears.
+    """
+    if field == "type_id":
+        case.type_id = value
+    elif field == "is_automated":
+        case.is_automated = value
+    elif field == "owner_id":
+        case.owner_id = value
+    elif field == "jira_key":
+        case.jira_key = value
+    else:
+        raise ValueError(f"{field} is not an inline-editable field")
+    # updated_at is the model's onupdate, as in update().
+    case.updated_by_id = editor.id
+    db.commit()
+    db.refresh(case)
+    return case
+
+
 def delete(db: Session, case: TestCase) -> None:
     """Delete a test case; its steps and its attachment rows go with it
     (spec.md §6), and its files leave the disk afterwards.

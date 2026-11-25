@@ -54,14 +54,7 @@ class TestCaseForm(BaseModel):
     @field_validator("jira_key")
     @classmethod
     def _jira_key_trimmed(cls, value: str | None) -> str | None:
-        if value is None:
-            return None
-        value = value.strip()
-        if not value:
-            return None
-        if len(value) > 40:
-            raise ValueError("jira key must be 40 characters or fewer")
-        return value
+        return jira_key_value(value)
 
     # mode="before": with an int annotation, core validation rejects None
     # before an after-validator could turn it into a friendly message.
@@ -80,6 +73,36 @@ class TestCaseForm(BaseModel):
         if not any(action.strip() for action, _ in steps):
             raise ValueError("at least one step with an action is required")
         return steps
+
+
+def jira_key_value(value: str | None) -> str | None:
+    """The one rule for a Jira key: trimmed, empty means no key, 40 or fewer
+    characters (the model's str(40), spec.md §6).
+
+    A module-level function so the inline cell save (25e, section 2) shares
+    it: a second copy of the rule in the route would drift from the dialog's.
+    """
+    if value is None:
+        return None
+    value = value.strip()
+    if not value:
+        return None
+    if len(value) > 40:
+        raise ValueError("jira key must be 40 characters or fewer")
+    return value
+
+
+class CellJiraKeyForm(BaseModel):
+    """The jira_key field of TestCaseForm on its own: the cell save has one
+    field to validate, and it must be validated by the dialog's rule, not a
+    second one written for the URL (25e, section 2)."""
+
+    jira_key: str | None
+
+    @field_validator("jira_key")
+    @classmethod
+    def _jira_key_trimmed(cls, value: str | None) -> str | None:
+        return jira_key_value(value)
 
 
 def _managed_list_name(value: str) -> str:

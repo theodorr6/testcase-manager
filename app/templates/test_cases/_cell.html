@@ -1,0 +1,31 @@
+{% from "components/forms.html" import select, text_input %}
+{% from "test_cases/_cells.html" import cell_button %}
+{#- The inline cell's editor (25e): the swap-in replacement for the display
+    button. hx-post on the form, hx-trigger on the control: the control
+    triggers the form's request, so a select saves on change and the text
+    input saves on Enter or blur (25e, section 3). The plain method/action
+    stay because every operation is a URL that accepts a form POST
+    (spec.md §4), and the CSRF token rides the form: a save is a write. -#}
+<div data-cell-editor>
+  <form method="post" action="/test-cases/{{ case.id }}/cell/{{ field }}"
+        hx-post="/test-cases/{{ case.id }}/cell/{{ field }}" hx-target="closest td" hx-swap="innerHTML">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    {% if field == "jira_key" %}
+    {#- autofocus: htmx focuses it after the swap — "focused and ready"
+        (25e, section 3) without a line of script. -#}
+    {{ text_input("value", value=value, placeholder="Jira key, e.g. QA-1234", attrs={"hx-trigger": "keyup.enter, blur", "autofocus": ""}) }}
+    {% else %}
+    {{ select("value", options, selected=value, attrs={"hx-trigger": "change", "autofocus": ""}) }}
+    {% endif %}
+  </form>
+  {% if error %}
+  <p class="mt-1 text-xs text-rose-600 dark:text-rose-400">{{ error }}</p>
+  {% endif %}
+  {#- What Escape restores, WITHOUT a request (25e, section 3): the display
+      cell this editor replaced, inert in a <template> until base.html's
+      handler swaps it back. A request here would save or discard what was
+      typed, and either is wrong. -#}
+  <template data-cell-original>
+    {{ cell_button(case, field, jira_base_url) }}
+  </template>
+</div>
