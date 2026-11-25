@@ -562,7 +562,7 @@ def test_deleting_a_case_removes_its_rows_and_its_files(
     uploads = _uploads(tmp_path, monkeypatch)
     case, row = _case_with_file(authed_client, db_session)
     assert (uploads / row.stored_name).is_file()
-    token = _csrf(authed_client.get(f"/test-cases/{case.id}/delete").text)
+    token = _csrf(authed_client.get(f"/test-cases/{case.id}/delete", headers=HX).text)
     response = authed_client.post(
         f"/test-cases/{case.id}/delete", data={"csrf_token": token}
     )
@@ -578,7 +578,7 @@ def test_deleting_a_case_whose_file_is_missing_from_disk_still_succeeds(
     uploads = _uploads(tmp_path, monkeypatch)
     case, row = _case_with_file(authed_client, db_session)
     (uploads / row.stored_name).unlink()
-    token = _csrf(authed_client.get(f"/test-cases/{case.id}/delete").text)
+    token = _csrf(authed_client.get(f"/test-cases/{case.id}/delete", headers=HX).text)
     response = authed_client.post(
         f"/test-cases/{case.id}/delete", data={"csrf_token": token}
     )
@@ -718,15 +718,21 @@ def test_detail_offers_a_delete_per_row(
     assert f"/test-cases/{case.id}/attachments/{row.id}/delete" in html
 
 
-def test_confirm_page_shows_the_filename_and_the_warning(
+def test_confirm_fragment_shows_the_filename_and_the_warning(
     authed_client: TestClient, db_session: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # 24b: the confirmation is the dialog's contents — a fragment, and a
+    # plain GET to the URL follows the case-delete precedent and redirects.
     _uploads(tmp_path, monkeypatch)
     case, row = _case_with_file(
         authed_client, db_session, "report.har", b"x" * 2048, "application/json"
     )
-    response = authed_client.get(f"/test-cases/{case.id}/attachments/{row.id}/delete")
+    response = authed_client.get(
+        f"/test-cases/{case.id}/attachments/{row.id}/delete", headers=HX
+    )
     assert response.status_code == 200
+    assert "<html" not in response.text
+    assert "<nav" not in response.text
     assert "report.har" in response.text
     assert "cannot be undone" in response.text.lower()
     _csrf(response.text)  # the delete form must carry a token
@@ -738,6 +744,16 @@ def test_confirm_page_shows_the_filename_and_the_warning(
     assert foreign.status_code == 404
 
 
+def test_plain_get_of_the_confirmation_redirects_to_the_detail(
+    authed_client: TestClient, db_session: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _uploads(tmp_path, monkeypatch)
+    case, row = _case_with_file(authed_client, db_session)
+    response = authed_client.get(f"/test-cases/{case.id}/attachments/{row.id}/delete")
+    assert response.status_code == 303
+    assert response.headers["location"] == f"/test-cases/{case.id}"
+
+
 def test_delete_removes_the_row_and_the_file_and_backs_to_the_detail(
     authed_client: TestClient, db_session: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -745,14 +761,80 @@ def test_delete_removes_the_row_and_the_file_and_backs_to_the_detail(
     case, row = _case_with_file(
         authed_client, db_session, "report.har", b"x" * 2048, "application/json"
     )
-    token = _csrf(authed_client.get(f"/test-cases/{case.id}/attachments/{row.id}/delete").text)
+    token = _csrf(
+        authed_client.get(
+            f"/test-cases/{case.id}/attachments/{row.id}/delete", headers=HX
+        ).text
+    )
     response = authed_client.post(
         f"/test-cases/{case.id}/attachments/{row.id}/delete", data={"csrf_token": token}
     )
+    # Non-HTMX: the 303 back to the detail is unchanged (24b).
     assert response.status_code == 303
     assert response.headers["location"] == f"/test-cases/{case.id}"
     assert list(db_session.scalars(select(Attachment))) == []
     assert not list(uploads.iterdir())
+
+
+def test_confirming_through_htmx_answers_refresh_with_flash(
+    authed_client: TestClient, db_session: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    uploads = _uploads(tmp_path, monkeypatch)
+    case, row = _case_with_file(authed_client, db_session)
+    assert (uploads / row.stored_name).is_file()
+    token = _csrf(
+        authed_client.get(
+            f"/test-cases/{case.id}/attachments/{row.id}/delete", headers=HX
+        ).text
+    )
+    response = authed_client.post(
+        f"/test-cases/{case.id}/attachments/{row.id}/delete",
+        headers=HX,
+        data={"csrf_token": token},
+    )
+    assert response.status_code == 204
+    assert response.headers["HX-Refresh"] == "true"
+    assert response.text == ""
+    assert db_session.get(Attachment, row.id) is None
+    assert not list(uploads.iterdir())
+    # The flash reports the delete on the detail the reload brings back.
+    html = authed_client.get(f"/test-cases/{case.id}").text
+    assert "data-toast" in html
+    assert "File deleted" in html
+
+
+def test_confirmation_fragment_does_not_consume_the_flash(
+    authed_client: TestClient, db_session: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The page=False rule (iteration 22, section 1) on the new fragment call
+    # site: a confirmation fetched between a write and the reload must not
+    # pop the flash.
+    _uploads(tmp_path, monkeypatch)
+    response = _post_case(
+        authed_client,
+        db_session,
+        files=[("a.log", b"a", "text/plain"), ("b.log", b"b", "text/plain")],
+    )
+    assert response.status_code == 204
+    case = _created_case(db_session)
+    rows = list(
+        db_session.scalars(select(Attachment).where(Attachment.test_case_id == case.id)).all()
+    )
+    first, second = sorted(rows, key=lambda row: row.original_filename)
+    response = authed_client.post(
+        f"/test-cases/{case.id}/attachments/{first.id}/delete",
+        headers=HX,
+        data={"csrf_token": _csrf(authed_client.get(f"/test-cases/{case.id}").text)},
+    )
+    assert response.status_code == 204
+    fragment = authed_client.get(
+        f"/test-cases/{case.id}/attachments/{second.id}/delete", headers=HX
+    )
+    assert fragment.status_code == 200
+    assert "data-toast" not in fragment.text
+    html = authed_client.get(f"/test-cases/{case.id}").text
+    assert "data-toast" in html
+    assert "File deleted" in html
 
 
 def test_deleting_an_attachment_whose_file_is_missing_from_disk_still_removes_the_row(
@@ -761,7 +843,11 @@ def test_deleting_an_attachment_whose_file_is_missing_from_disk_still_removes_th
     uploads = _uploads(tmp_path, monkeypatch)
     case, row = _case_with_file(authed_client, db_session, "gone.log", b"data", "text/plain")
     (uploads / row.stored_name).unlink()
-    token = _csrf(authed_client.get(f"/test-cases/{case.id}/attachments/{row.id}/delete").text)
+    token = _csrf(
+        authed_client.get(
+            f"/test-cases/{case.id}/attachments/{row.id}/delete", headers=HX
+        ).text
+    )
     response = authed_client.post(
         f"/test-cases/{case.id}/attachments/{row.id}/delete", data={"csrf_token": token}
     )
@@ -790,7 +876,7 @@ def test_deleting_an_attachment_of_another_case_is_a_404_and_it_survives(
     response_b = _post_case(authed_client, db_session)
     assert response_b.status_code == 204
     case_b = next(c for c in db_session.scalars(select(TestCase)).all() if c.id != case_a.id)
-    token = _csrf(authed_client.get(f"/test-cases/{case_b.id}/delete").text)
+    token = _csrf(authed_client.get(f"/test-cases/{case_b.id}/delete", headers=HX).text)
     response = authed_client.post(
         f"/test-cases/{case_b.id}/attachments/{row_a.id}/delete", data={"csrf_token": token}
     )

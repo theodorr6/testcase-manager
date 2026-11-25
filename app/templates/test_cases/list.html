@@ -79,7 +79,11 @@
       Each row checkbox posts its id under the repeated name case_id; the
       header's select-all carries no name, so it selects only in the
       browser and submits nothing of its own. -#}
-  <form method="post" action="/test-cases/bulk-delete" id="bulk-delete-form">
+  {#- 24b: with HTMX the same form posts into the shared dialog (its step-1
+      answer is the confirmation fragment); method and action stay, so a
+      native submission without JavaScript still reaches the full page. -#}
+  <form method="post" action="/test-cases/bulk-delete" id="bulk-delete-form"
+        hx-post="/test-cases/bulk-delete" hx-target="#dialog" hx-swap="innerHTML">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     {#- Where Cancel and the post-delete redirect return: this list, filter
         included. Attacker-influenced — the routes validate it with the

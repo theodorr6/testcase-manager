@@ -25,6 +25,7 @@ from app.services import attachments as attachments_service
 LIST = "/test-cases"
 BULK_DELETE = "/test-cases/bulk-delete"
 CONFIRM = "/test-cases/bulk-delete/confirm"
+HX = {"HX-Request": "true"}
 CSRF_RE = re.compile(r'name="csrf_token" value="([^"]+)"')
 
 
@@ -118,6 +119,10 @@ def test_rows_carry_a_named_checkbox_and_a_named_select_all(
     # The Delete control sits in the action bar, outside the form it reaches.
     match = re.search(r'<button[^>]*form="bulk-delete-form"[^>]*>', html)
     assert match, "the Delete control must reach the form via the form= attribute"
+    # 24b: with JavaScript the same form posts through HTMX into the shared
+    # dialog; method+action stay, so without it the flow still works natively.
+    assert 'hx-post="/test-cases/bulk-delete"' in html
+    assert 'hx-target="#dialog"' in html
 
 
 def test_delete_control_is_not_offered_when_there_is_nothing_to_select(
@@ -262,6 +267,103 @@ def test_a_broken_case_id_is_ignored_not_an_error(
     db_session.expire_all()
     for case in test_cases:
         assert db_session.get(TestCase, case.id) is not None
+
+
+# --- the dialog (iteration 24b) --------------------------------------------------
+
+
+def test_step1_returns_a_dialog_fragment_for_htmx(
+    authed_client: TestClient, test_cases: list[TestCase]
+) -> None:
+    response = authed_client.post(
+        BULK_DELETE,
+        headers=HX,
+        data={
+            "csrf_token": _csrf(authed_client.get(LIST).text),
+            "next": "/test-cases",
+            "case_id": [case.id for case in test_cases],
+        },
+    )
+    assert response.status_code == 200
+    html = response.text
+    # The dialog's contents, not a page: no doctype, no nav, no base chrome.
+    assert "<html" not in html
+    assert "<nav" not in html
+    # The count-only confirmation is intact (DECISIONS.md 2026-11-25).
+    assert "Delete 3 test cases?" in html
+    for case in test_cases:
+        assert case.name not in html
+    # The selection still rides hidden fields in the confirm form.
+    for case in test_cases:
+        assert f'name="case_id" value="{case.id}"' in html
+    _csrf(html)  # the confirm form must carry the token
+
+
+def test_step2_answers_refresh_with_flash(
+    authed_client: TestClient, db_session: Session, test_cases: list[TestCase]
+) -> None:
+    csrf = _csrf(authed_client.get(LIST).text)
+    authed_client.post(
+        BULK_DELETE,
+        headers=HX,
+        data={"csrf_token": csrf, "next": "/test-cases", "case_id": [c.id for c in test_cases]},
+    )
+    response = authed_client.post(
+        CONFIRM,
+        headers=HX,
+        data={"csrf_token": csrf, "next": "/test-cases", "case_id": [c.id for c in test_cases]},
+    )
+    assert response.status_code == 204
+    assert response.headers["HX-Refresh"] == "true"
+    assert response.text == ""
+    db_session.expire_all()
+    for case in test_cases:
+        assert db_session.get(TestCase, case.id) is None
+    # The flash reports what went, on the list the reload brings back.
+    html = authed_client.get(LIST).text
+    assert "data-toast" in html
+    assert "3 test cases deleted" in html
+
+
+def test_empty_selection_through_htmx_returns_a_message_fragment(
+    authed_client: TestClient, db_session: Session, test_cases: list[TestCase]
+) -> None:
+    # The bug 16 hit with the folder redirect: a full page swapped into the
+    # dialog. The message rides the fragment instead (24b, section 3) — the
+    # 204-no-swap alternative leaves a dead click with no explanation.
+    response = authed_client.post(
+        BULK_DELETE,
+        headers=HX,
+        data={"csrf_token": _csrf(authed_client.get(LIST).text), "next": "/test-cases"},
+    )
+    assert response.status_code == 200
+    assert "<html" not in response.text
+    assert "Select at least one test case" in response.text
+    assert "Delete 0" not in response.text
+    db_session.expire_all()
+    for case in test_cases:
+        assert db_session.get(TestCase, case.id) is not None
+
+
+def test_confirmation_fragment_does_not_consume_the_flash(
+    authed_client: TestClient, db_session: Session, test_cases: list[TestCase]
+) -> None:
+    # The page=False rule (iteration 22, section 1) on the new fragment call
+    # site: a fragment fetched between the write and the reload must not pop
+    # the flash the user is about to see.
+    csrf = _csrf(authed_client.get(LIST).text)
+    response = authed_client.post(
+        CONFIRM, headers=HX, data={"csrf_token": csrf, "case_id": [test_cases[0].id]}
+    )
+    assert response.status_code == 204
+    fragment = authed_client.post(
+        BULK_DELETE, headers=HX, data={"csrf_token": csrf, "case_id": [test_cases[1].id]}
+    )
+    assert fragment.status_code == 200
+    assert "data-toast" not in fragment.text
+    html = authed_client.get(LIST).text
+    assert "data-toast" in html
+    assert "1 test case deleted" in html
 
 
 # --- auth ------------------------------------------------------------------------

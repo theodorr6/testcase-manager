@@ -1,0 +1,27 @@
+{%- from "components/buttons.html" import button -%}
+{#- The attachment delete's confirmation contents (iteration 24b): the
+    dialog fragment for base.html's #dialog. Its page template is gone
+    (iteration 24b) — a plain visit to the URL redirects to the detail, and
+    a fallback that renders an unstyled fragment is worse than no fallback
+    (DECISIONS.md 2026-11-11). The filename and the warning are what the
+    one deliberate click is about (20b, section 2). -#}
+<h2 class="font-semibold text-slate-900 dark:text-slate-100">Delete this file?</h2>
+<p class="mt-2 text-sm text-slate-700 dark:text-slate-200">
+  <strong>{{ attachment.original_filename }}</strong>
+  ({{ attachment.size_bytes | human_size }})
+  · TC-{{ case.id }} — {{ case.name }}
+</p>
+<p class="mt-1 text-sm text-rose-600 dark:text-rose-400">This cannot be undone. The file is deleted for good.</p>
+<div class="mt-4 flex items-center justify-end gap-2">
+  {#- Cancel closes the dialog (method="dialog"), it does not navigate: the
+      confirmation is a step, not a place. Default focus: the safe button. -#}
+  <form method="dialog">{{ button("Cancel", variant="secondary", attrs={"autofocus": "autofocus"}) }}</form>
+  {#- Out-of-form submit, the folder delete's pattern: one hidden form, one
+      CSRF token, no nested forms. Its answer is HX-Refresh, so there is
+      nothing to swap in. -#}
+  {{ button("Delete file", variant="destructive", attrs={"form": "delete-attachment-form"}) }}
+</div>
+<form id="delete-attachment-form" method="post" action="/test-cases/{{ case.id }}/attachments/{{ attachment.id }}/delete" class="hidden"
+      hx-post="/test-cases/{{ case.id }}/attachments/{{ attachment.id }}/delete">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+</form>

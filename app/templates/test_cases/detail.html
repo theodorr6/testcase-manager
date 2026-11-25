@@ -17,7 +17,10 @@
         the link that navigated to the edit page is gone, and the form opens
         in #case-dialog. -#}
     {{ button("Edit", variant="primary", type="button", attrs={"hx-get": "/test-cases/" ~ case.id ~ "/edit", "hx-target": "#case-dialog", "hx-swap": "innerHTML"}) }}
-    {{ link_button("Delete", href="/test-cases/" ~ case.id ~ "/delete", variant="destructive") }}
+    {#- 24b: the confirmation opens in the shared dialog, it does not navigate
+        to a page (there is no page any more). Deleting answers HX-Location
+        to the list — this case will no longer exist. -#}
+    {{ button("Delete", variant="destructive", type="button", attrs={"hx-get": "/test-cases/" ~ case.id ~ "/delete", "hx-target": "#dialog", "hx-swap": "innerHTML"}) }}
   </div>
 </div>
 
@@ -105,10 +108,10 @@
       <td class="px-4 py-2">{{ attachment.size_bytes | human_size }}</td>
       <td class="px-4 py-2">{{ attachment.uploaded_by.username }}</td>
       <td class="px-4 py-2">{{ attachment.uploaded_at.strftime("%d %b %Y, %H:%M") }} UTC</td>
-      {#- Delete goes to a confirmation page, not straight to the route
-          (20b, section 2): one deliberate click, the folder-delete pattern.
-          Detail page only — the edit dialog lists the files read-only. -#}
-      <td class="px-4 py-2 text-right">{{ link_button("Delete", href="/test-cases/" ~ case.id ~ "/attachments/" ~ attachment.id ~ "/delete", variant="destructive") }}</td>
+      {#- 24b: the confirmation opens in the shared dialog (the folder-
+          delete pattern), not a page. Detail page only — the edit dialog
+          lists the files read-only. -#}
+      <td class="px-4 py-2 text-right">{{ button("Delete", variant="destructive", type="button", attrs={"hx-get": "/test-cases/" ~ case.id ~ "/attachments/" ~ attachment.id ~ "/delete", "hx-target": "#dialog", "hx-swap": "innerHTML"}) }}</td>
     </tr>
     {% endfor %}
     {% endcall %}

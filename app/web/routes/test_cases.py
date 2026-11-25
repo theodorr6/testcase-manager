@@ -1014,8 +1014,9 @@ def _case_ids(form: FormData) -> list[int]:
     return ids
 
 
-# The one-shot notice for an empty (or all-broken) selection: it re-renders
-# the list, never a confirmation page for zero.
+# The one-shot notice for an empty (or all-broken) selection: the list
+# re-renders with it (no-JS), or the dialog carries it (HTMX — a full page
+# in a dialog is the 16 bug) — never a confirmation for zero.
 BULK_DELETE_EMPTY_MESSAGE = "Select at least one test case before deleting."
 
 
@@ -1026,8 +1027,9 @@ async def bulk_delete_confirm(
     user: User = Depends(require_login),
     _csrf: None = Depends(require_csrf),
 ) -> HTMLResponse:
-    """Step 1 of the bulk delete: the selection becomes a confirmation page
-    (spec.md §7, iteration 24).
+    """Step 1 of the bulk delete: the selection becomes a confirmation
+    (spec.md §7, iteration 24; the dialog since 24b — the fragment for HTMX,
+    the page for a native submission).
 
     Registered before /test-cases/{case_id}: in registration order the
     literal path must not be tried as an int id (the symptom is a 422), the
@@ -1035,7 +1037,18 @@ async def bulk_delete_confirm(
     """
     form = await request.form()
     ids = _case_ids(form)
+    is_htmx = request.headers.get("HX-Request") == "true"
     if not ids:
+        if is_htmx:
+            # The message rides the dialog fragment: a full page here would
+            # be swapped into the dialog (24b, section 3).
+            return render(
+                request,
+                "test_cases/_bulk_delete.html",
+                {"message": BULK_DELETE_EMPTY_MESSAGE},
+                user=user,
+                page=False,
+            )
         return _render_list(
             request,
             db,
@@ -1045,13 +1058,15 @@ async def bulk_delete_confirm(
         )
     # Count only, no names: the decision on record (DECISIONS.md 2026-11-25).
     # next goes through the shared guard (iteration 24, section 3) — and the
-    # confirm step validates it again, because a confirmation page can be
-    # edited before it is submitted.
+    # confirm step validates it again, because a confirmation can be edited
+    # before it is submitted. The page is the no-JS path; HTMX gets the
+    # dialog fragment (24b) and must not pop the flash.
     return render(
         request,
-        "test_cases/bulk_delete.html",
+        "test_cases/_bulk_delete.html" if is_htmx else "test_cases/bulk_delete.html",
         {"case_ids": ids, "next_path": safe_next(str(form.get("next") or ""))},
         user=user,
+        page=not is_htmx,
     )
 
 
@@ -1070,9 +1085,18 @@ async def bulk_delete_execute(
     form = await request.form()
     ids = _case_ids(form)
     next_path = safe_next(str(form.get("next") or ""))
+    is_htmx = request.headers.get("HX-Request") == "true"
     if not ids:
         # A hand-built POST: the confirmation only ever renders with at
         # least one id, but this must not 500 and must not delete.
+        if is_htmx:
+            return render(
+                request,
+                "test_cases/_bulk_delete.html",
+                {"message": BULK_DELETE_EMPTY_MESSAGE},
+                user=user,
+                page=False,
+            )
         return _render_list(
             request,
             db,
@@ -1095,6 +1119,12 @@ async def bulk_delete_execute(
         request,
         "1 test case deleted" if deleted == 1 else f"{deleted} test cases deleted",
     )
+    if is_htmx:
+        # HX-Refresh reloads the list the dialog sits on; the flash reports
+        # the count on that render. A 303 would be followed by the XHR
+        # before htmx saw the header — the shape 16g fixed for the folder
+        # writes — so the answer is bodiless 204, as there.
+        return Response(status_code=204, headers={"HX-Refresh": "true"})
     return RedirectResponse(url=next_path, status_code=303)
 
 
@@ -1308,31 +1338,41 @@ async def confirm_attachment_delete(
     attachment_id: int,
     db: Session = Depends(get_db),
     user: User = Depends(require_login),
-) -> HTMLResponse:
+) -> Response:
     """The delete confirmation — one deliberate click, not two accidental
-    ones (20b, section 2): the folder-delete pattern, reusing the test case
-    confirm_delete shape. The detail page is a page, not a dialog, so the
-    confirmation is a page rather than a second dialog inside one.
+    ones (20b, section 2): the folder-delete pattern, the dialog's contents
+    since 24b. A plain visit to the URL follows the case-delete precedent:
+    a redirect to the detail, not a 404 and not an unstyled fragment
+    (DECISIONS.md 2026-11-11). A foreign attachment is a 404 either way —
+    the download's rule, so an id that belongs elsewhere is not confirmed as
+    existing.
     """
     case = _require_case(db, case_id)
     attachment = _require_attachment(db, case_id, attachment_id)
+    if request.headers.get("HX-Request") != "true":
+        return RedirectResponse(url=f"/test-cases/{case_id}", status_code=303)
+    # page=False: a fragment fetched between a write and the reload must not
+    # pop the flash (iteration 22, section 1).
     return render(
         request,
-        "test_cases/attachment_delete.html",
+        "test_cases/_delete_file.html",
         {"case": case, "attachment": attachment},
         user=user,
+        page=False,
     )
 
 
 @router.post("/test-cases/{case_id}/attachments/{attachment_id}/delete")
 async def delete_attachment(
+    request: Request,
     case_id: int,
     attachment_id: int,
     db: Session = Depends(get_db),
     user: User = Depends(require_login),
     _csrf: None = Depends(require_csrf),
-) -> RedirectResponse:
-    """Remove one attachment: the row, then the file (spec.md §7, 20b)."""
+) -> Response:
+    """Remove one attachment: the row, then the file (spec.md §7, 20b;
+    the dialog confirmation since 24b)."""
     attachment = _require_attachment(db, case_id, attachment_id)
     stored_name = attachment.stored_name
     db.delete(attachment)
@@ -1341,6 +1381,12 @@ async def delete_attachment(
     # recoverable (20a, §3).
     db.commit()
     attachments_service.delete(stored_name)
+    # Generated text, the filename out of the cookie (iteration 22, section 1).
+    set_flash(request, "File deleted")
+    if request.headers.get("HX-Request") == "true":
+        # The case still exists, so HX-Refresh is safe here — unlike the
+        # case delete, whose own page the refresh would 404 on (24b).
+        return Response(status_code=204, headers={"HX-Refresh": "true"})
     return RedirectResponse(url=f"/test-cases/{case_id}", status_code=303)
 
 
@@ -1350,18 +1396,41 @@ async def confirm_delete(
     case_id: int,
     db: Session = Depends(get_db),
     user: User = Depends(require_login),
-) -> HTMLResponse:
+) -> Response:
+    """The delete confirmation — the dialog's contents since 24b.
+
+    The page it used to be is gone: the detail page's Delete control opens
+    #dialog with hx-get, and a plain visit to the URL follows the /edit and
+    /test-cases/new precedent — a redirect to the case, not a 404 and not an
+    unstyled fragment (DECISIONS.md 2026-11-11). _require_case runs first, so
+    an unknown id is a 404 either way.
+    """
     case = _require_case(db, case_id)
-    return render(request, "test_cases/confirm_delete.html", {"case": case}, user=user)
+    if request.headers.get("HX-Request") != "true":
+        return RedirectResponse(url=f"/test-cases/{case_id}", status_code=303)
+    # page=False: a fragment fetched between a write and the reload must not
+    # pop the flash (iteration 22, section 1).
+    return render(request, "test_cases/_delete.html", {"case": case}, user=user, page=False)
 
 
 @router.post("/test-cases/{case_id}/delete")
 async def delete_test_case(
+    request: Request,
     case_id: int,
     db: Session = Depends(get_db),
     user: User = Depends(require_login),
     _csrf: None = Depends(require_csrf),
-) -> RedirectResponse:
+) -> Response:
+    """Delete the case — the dialog's confirm since 24b; the 303 to the list
+    stays for a native submission."""
     case = _require_case(db, case_id)
     delete(db, case)
+    # Generated text, the case's name out of the cookie (iteration 22,
+    # section 1); the toast shows on the list the user lands on.
+    set_flash(request, f"TC-{case.id} deleted")
+    if request.headers.get("HX-Request") == "true":
+        # HX-Refresh would reload the case's own page — deleted by this very
+        # request — and the user would land on the 404. HX-Location does
+        # what the 303 below did: back to the list (24b).
+        return Response(status_code=204, headers={"HX-Location": "/test-cases"})
     return RedirectResponse(url="/test-cases", status_code=303)

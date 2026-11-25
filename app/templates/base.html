@@ -132,8 +132,13 @@
         <div>{% block content %}{% endblock %}</div>
       </div>
     </main>
-    {#- ONE dialog for all three folder fragments (16, section 2): the sidebar
-        rows repeat, and only one dialog can be open at a time. Native
+    {#- ONE small dialog for the folder fragments (16, section 2) and the
+        three delete confirmations (iteration 24b): a confirmation needs no
+        unsaved-changes guard (that is #case-dialog's), and only one dialog
+        can be open at a time. The id was renamed in 24b when the delete
+        confirmations moved in — the old folder-only name is recorded in
+        progress.md, deliberately not here: a grep for it must find nothing.
+        Native
         <dialog>: the browser owns the backdrop, Escape, the top layer and
         focus trapping. The two hx-on attributes are the app's only JavaScript:
         showModal() has to be called from script, and both events fire on this
@@ -153,14 +158,14 @@
         dialog — without it the dialog sits top-left. -#}
     <!-- the after-swap handler also runs on the 400 error re-render, and
          showModal() throws InvalidStateError on an open dialog — hence the guard -->
-    <dialog id="folder-dialog" class="m-auto rounded-lg p-6 shadow-sm"
+    <dialog id="dialog" class="m-auto rounded-lg p-6 shadow-sm"
             hx-on::after-swap="if (!this.open) this.showModal()"
             hx-on::before-swap="if (event.detail.xhr.status === 400) { event.detail.shouldSwap = true; event.detail.isError = false; }"></dialog>
 
     {#- The dialog both test case forms open in (iteration 18: the list page's
         New test case button; iteration 19: the detail page's Edit button):
         one element for both — the markup, the handlers and the layout are
-        identical, and a second would drift. Same pattern as folder-dialog,
+        identical, and a second would drift. Same pattern as #dialog,
         and showModal() has to be called from script.
 
         m-auto centres it (preflight zeroes margins); max-h-[90vh] caps it

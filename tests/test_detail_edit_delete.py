@@ -382,10 +382,24 @@ def test_add_step_on_edit_form_adds_a_row_without_saving(
 def test_delete_confirmation_names_the_case_and_step_count(
     authed_client: TestClient, stepped_case: TestCase
 ) -> None:
-    html = authed_client.get(f"/test-cases/{stepped_case.id}/delete").text
+    # 24b: the confirmation is the dialog's contents — a fragment, and a
+    # plain GET to the URL follows the /edit precedent and redirects.
+    html = authed_client.get(f"/test-cases/{stepped_case.id}/delete", headers=HX).text
+    assert "<html" not in html
+    assert "<nav" not in html
     assert f"TC-{stepped_case.id} — {stepped_case.name}" in html
     assert "3 steps" in html
     assert "cannot be undone" in html.lower() or "can't be undone" in html.lower()
+
+
+def test_plain_get_of_the_confirmation_redirects_to_the_case(
+    authed_client: TestClient, stepped_case: TestCase
+) -> None:
+    # The page template is gone (24b): a plain visit — bookmarked or typed —
+    # lands back on the case, the shape /test-cases/new and /edit use.
+    response = authed_client.get(f"/test-cases/{stepped_case.id}/delete")
+    assert response.status_code == 303
+    assert response.headers["location"] == f"/test-cases/{stepped_case.id}"
 
 
 def test_delete_removes_case_and_its_steps(
@@ -394,8 +408,13 @@ def test_delete_removes_case_and_its_steps(
     case_id = stepped_case.id
     response = authed_client.post(
         f"/test-cases/{case_id}/delete",
-        data={"csrf_token": _csrf(authed_client.get(f"/test-cases/{case_id}/delete").text)},
+        data={
+            "csrf_token": _csrf(
+                authed_client.get(f"/test-cases/{case_id}/delete", headers=HX).text
+            )
+        },
     )
+    # Non-HTMX: the 303 to the list is unchanged (24b).
     assert response.status_code == 303
     assert response.headers["location"] == "/test-cases"
 
@@ -403,6 +422,61 @@ def test_delete_removes_case_and_its_steps(
     assert db_session.get(TestCase, case_id) is None
     remaining = db_session.scalars(select(TestStep).where(TestStep.test_case_id == case_id)).all()
     assert remaining == []
+
+
+def test_confirming_through_htmx_answers_location_to_the_list_with_flash(
+    authed_client: TestClient, db_session: Session, stepped_case: TestCase
+) -> None:
+    case_id = stepped_case.id
+    response = authed_client.post(
+        f"/test-cases/{case_id}/delete",
+        headers=HX,
+        data={
+            "csrf_token": _csrf(
+                authed_client.get(f"/test-cases/{case_id}/delete", headers=HX).text
+            )
+        },
+    )
+    assert response.status_code == 204
+    # HX-Refresh would reload the case's own page — the one this request just
+    # deleted — and land on the 404. HX-Location does what the 303 did:
+    # back to the list (24b; flagged in progress.md against the task's
+    # "HX-Refresh" wording).
+    assert response.headers["HX-Location"] == "/test-cases"
+    assert response.text == ""
+    db_session.expire_all()
+    assert db_session.get(TestCase, case_id) is None
+    remaining = db_session.scalars(select(TestStep).where(TestStep.test_case_id == case_id)).all()
+    assert remaining == []
+    # The flash says what went, on the list the navigation brings back.
+    html = authed_client.get("/test-cases").text
+    assert "data-toast" in html
+    assert f"TC-{case_id} deleted" in html
+
+
+def test_confirmation_fragment_does_not_consume_the_flash(
+    authed_client: TestClient, db_session: Session, test_cases: list[TestCase]
+) -> None:
+    # The page=False rule (iteration 22, section 1) on the new fragment call
+    # site: a confirmation fetched between a write and the reload must not
+    # pop the flash.
+    first, second = test_cases[0], test_cases[1]
+    response = authed_client.post(
+        f"/test-cases/{first.id}/delete",
+        headers=HX,
+        data={
+            "csrf_token": _csrf(
+                authed_client.get(f"/test-cases/{first.id}/delete", headers=HX).text
+            )
+        },
+    )
+    assert response.status_code == 204
+    fragment = authed_client.get(f"/test-cases/{second.id}/delete", headers=HX)
+    assert fragment.status_code == 200
+    assert "data-toast" not in fragment.text
+    html = authed_client.get("/test-cases").text
+    assert "data-toast" in html
+    assert f"TC-{first.id} deleted" in html
 
 
 def test_delete_without_csrf_returns_403_and_keeps_the_case(
