@@ -101,10 +101,16 @@ def test_admin_routes_return_403_for_a_non_admin(authed_client: TestClient) -> N
         )
 
 
-def test_admin_nav_link_renders_for_admin_only(
+def test_user_menu_shows_admin_items_to_admins_only(
     admin_client: TestClient, authed_client: TestClient
 ) -> None:
-    assert 'href="/admin/teams"' in admin_client.get("/test-cases").text
+    # 25b: the header nav link became the account menu's admin items. The
+    # hiding is a courtesy, not the control — require_admin on these routes
+    # is the authorization (the 403s are pinned below).
+    header = re.search(r"<header.*?</header>", admin_client.get("/test-cases").text, re.S)
+    assert header, "no header on the page"
+    assert 'href="/admin/users"' in header.group(0)
+    assert 'href="/admin/teams"' in header.group(0)
     assert 'href="/admin/teams"' not in authed_client.get("/test-cases").text
 
 

@@ -1,4 +1,4 @@
-{%- from "components/buttons.html" import button, nav_link -%}
+{%- from "components/buttons.html" import button -%}
 {%- from "components/feedback.html" import toast -%}
 <!doctype html>
 {#- The resolved theme cookie (render() merges it beside current_user and
@@ -80,20 +80,50 @@
     {% if flash %}{{ toast(flash.text, flash.href, flash.label) }}{% endif %}
     <header class="sticky top-0 z-10 border-b border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900">
       <div class="max-w-6xl mx-auto px-4 flex items-center justify-between py-2">
-        <span class="font-semibold text-slate-900 dark:text-slate-100">Test Case Manager</span>
-        <nav class="flex items-center gap-4">
-          {#- Shown only to admins; the hiding is a courtesy, not the control —
-              require_admin on every /admin/* route is the authorization
-              (iteration 8a, section 3). -#}
-          {% if current_user and current_user.is_admin %}
-          {{ nav_link("Admin", href="/admin/teams") }}
-          {% endif %}
-          {% block nav %}{% endblock %}
-        </nav>
+        {#- The wordmark is the link home (25b): the *Test cases* nav link it
+            duplicated is gone, and *Admin* moved into the account menu below.
+            Two-column header: the way home on the left, the account on the
+            right. -#}
+        <a href="/test-cases" class="font-semibold text-slate-900 dark:text-slate-100">Test Case Manager</a>
         <div class="flex items-center gap-3">
           {% block user %}
           {% if current_user %}
-          <span>{{ current_user.username }}</span>
+          {#- The account menu (25b), built the way the sidebar's ⋮ menu is
+              (15b): the native popover with CSS anchor positioning, no
+              JavaScript — the browser owns opening, Escape, outside-click
+              dismissal and focus. The anchor name is its own, not the rows'
+              (a duplicate anchor name sends every menu to one element), and
+              like the rows' it cannot be a utility, hence the inline style.
+              position-area hangs it below the trigger, aligned to the
+              trigger's right edge, as there. -#}
+          {{ button(current_user.username, variant="secondary", type="button", attrs={"popovertarget": "user-menu", "style": "anchor-name: --user-menu;"}) }}
+          <div id="user-menu" popover
+               style="position-anchor: --user-menu;"
+               class="absolute mt-1 min-w-36 rounded-lg border border-slate-200 bg-white p-1 shadow-sm dark:border-slate-700 dark:bg-slate-900 [position-area:bottom_span-left] [position-try-fallbacks:flip-block]">
+            <p class="px-3 py-1.5 text-sm font-semibold text-slate-900 dark:text-slate-100">{{ current_user.username }}</p>
+            <div class="my-1 border-t border-slate-200 dark:border-slate-700"></div>
+            <a href="/settings"
+               class="block rounded-md px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800">User settings</a>
+            {#- Shown only to admins; the hiding is a courtesy, not the
+                control — require_admin on every /admin/* route is the
+                authorization (iteration 8a, section 3; the reasoning moves
+                with the items, 25b). -#}
+            {% if current_user.is_admin %}
+            <a href="/admin/users"
+               class="block rounded-md px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800">Users</a>
+            <a href="/admin/teams"
+               class="block rounded-md px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800">Teams</a>
+            {% endif %}
+            <div class="my-1 border-t border-slate-200 dark:border-slate-700"></div>
+            {#- Still a POST form with its CSRF token: a link would let a
+                cross-site page load log the person out. A form inside a
+                popover submits normally — no JavaScript, no link. -#}
+            <form method="post" action="/logout">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <button type="submit"
+                      class="block w-full rounded-md px-3 py-1.5 text-left text-sm text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800">Sign out</button>
+            </form>
+          </div>
           {#- The theme toggle (23a, section 3): a form, not a script. The
               glyph names the CURRENT state — sun when the app is forced
               dark, moon otherwise. With no cookie the server cannot see
@@ -113,10 +143,6 @@
                 the header. The button is now the same size in both
                 states; the aria-label still says which way it goes. -#}
             {{ button("☀" if theme == "dark" else "☾", variant="glyph", type="submit", attrs={"aria-label": theme_label}) }}
-          </form>
-          <form method="post" action="/logout" class="flex items-center gap-2">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-            {{ button("Sign out", variant="secondary") }}
           </form>
           {% endif %}
           {% endblock %}

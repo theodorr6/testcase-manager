@@ -36,10 +36,6 @@ inline-flex items-center rounded-lg {{ 'size-8 justify-center' if variant == 'gl
 <a href="{{ href }}" class="text-indigo-600 hover:underline dark:text-indigo-400">{{ label }}</a>
 {%- endmacro %}
 
-{% macro nav_link(label, href, active=False) -%}
-<a href="{{ href }}" class="{% if active %}font-semibold text-slate-900 dark:text-slate-100{% else %}text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-slate-100{% endif %}">{{ label }}</a>
-{%- endmacro %}
-
 {#- The × on a dialog's top right (25a). It lives in the FRAGMENT, not in
     base.html: both dialogs are innerHTML swap targets, so a static child
     is wiped the moment its content arrives. It calls requestClose(), NOT

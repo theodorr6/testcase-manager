@@ -1,13 +1,9 @@
 {% extends "base.html" %}
 {% from "components/badges.html" import badge %}
-{% from "components/buttons.html" import button, link, link_button, nav_link %}
+{% from "components/buttons.html" import button, link, link_button %}
 {% from "components/tables.html" import empty_state, table %}
 
 {% block title %}TC-{{ case.id }} — {{ case.name }} — Test Case Manager{% endblock %}
-
-{% block nav %}
-{{ nav_link("Test cases", href="/test-cases", active=True) }}
-{% endblock %}
 
 {% block content %}
 <div class="flex items-center justify-between">

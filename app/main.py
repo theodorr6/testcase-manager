@@ -18,7 +18,11 @@ from starlette.types import Message, Receive, Scope, Send
 from app.api import routes as api_routes
 from app.core.config import get_settings
 from app.services import attachments as attachments_service
+
+# settings_routes: the bare name would shadow create_app's `settings =
+# get_settings()` local the moment that line runs (iteration 25b).
 from app.web.routes import admin, auth, design, folders, test_cases
+from app.web.routes import settings as settings_routes
 from app.web.templates import render
 
 # Resolved from __file__ so the server works from any working directory.
@@ -193,6 +197,7 @@ def create_app() -> FastAPI:
     app.include_router(auth.router)
     app.include_router(admin.router)
     app.include_router(folders.router)
+    app.include_router(settings_routes.router)
     app.include_router(test_cases.router)
     # Deliberately no /v1 segment: the only client lives in this repo and is
     # versioned with the API (DECISIONS.md 2026-11-21), so a version prefix

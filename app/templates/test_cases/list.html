@@ -1,15 +1,11 @@
 {% extends "base.html" %}
 {% from "components/badges.html" import badge %}
-{% from "components/buttons.html" import button, link, link_button, nav_link %}
+{% from "components/buttons.html" import button, link, link_button %}
 {% from "components/forms.html" import select, text_input %}
 {% from "components/sidebar.html" import sidebar %}
 {% from "components/tables.html" import table, empty_state %}
 
 {% block title %}Test cases — Test Case Manager{% endblock %}
-
-{% block nav %}
-{{ nav_link("Test cases", href="/test-cases", active=True) }}
-{% endblock %}
 
 {#- Fills the sidebar block, and the layout block turns main into the
     two-column grid: sidebar left at a fixed width, content right (11b, section 6). -#}
