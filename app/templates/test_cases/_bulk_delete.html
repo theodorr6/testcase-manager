@@ -1,10 +1,9 @@
 {%- from "components/buttons.html" import button -%}
 {%- from "components/feedback.html" import alert -%}
 {#- The bulk delete's confirmation contents (iteration 24b): the dialog
-    fragment for base.html's #dialog, the folder fragments' shape. The page
-    version (bulk_delete.html) is the no-JS path — the list form still posts
-    natively without HTMX, and a fallback that renders an unstyled fragment
-    is worse than no fallback (DECISIONS.md 2026-11-11).
+    fragment for base.html's #dialog, the folder fragments' shape. There is
+    no page version: the web UI requires JavaScript (spec.md §4) and a plain
+    browser gets the 303 to the list, as /test-cases/new and /edit do.
     message is the empty-selection notice (24b, section 3): it opens the
     dialog and says why nothing was deleted, rather than swapping a full
     page in or doing nothing at all. -#}

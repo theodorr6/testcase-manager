@@ -1,7 +1,6 @@
 {% extends "base.html" %}
 {% from "components/badges.html" import badge %}
 {% from "components/buttons.html" import button, link, link_button, nav_link %}
-{% from "components/feedback.html" import alert %}
 {% from "components/forms.html" import select, text_input %}
 {% from "components/sidebar.html" import sidebar %}
 {% from "components/tables.html" import table, empty_state %}
@@ -67,10 +66,6 @@
 <p class="mt-3 text-sm text-slate-500 dark:text-slate-400">{{ cases | length }} filtered test case{{ "s" if cases | length != 1 else "" }}</p>
 {% endif %}
 
-{% if bulk_delete_message %}
-<div class="mt-4">{{ alert(bulk_delete_message, variant="info") }}</div>
-{% endif %}
-
 {% if cases %}
 <div class="mt-4">
   {#- The bulk delete's form (iteration 24): a SIBLING of the filter form
@@ -79,9 +74,11 @@
       Each row checkbox posts its id under the repeated name case_id; the
       header's select-all carries no name, so it selects only in the
       browser and submits nothing of its own. -#}
-  {#- 24b: with HTMX the same form posts into the shared dialog (its step-1
-      answer is the confirmation fragment); method and action stay, so a
-      native submission without JavaScript still reaches the full page. -#}
+  {#- 24b: with HTMX the form posts into the shared dialog (its step-1
+      answer is the confirmation fragment). method and action stay because
+      spec.md §4 keeps every operation a URL that accepts a form POST — the
+      suite drives these routes over plain HTTP — not because a plain
+      browser gets anything out of them (it gets the 303 to the list). -#}
   <form method="post" action="/test-cases/bulk-delete" id="bulk-delete-form"
         hx-post="/test-cases/bulk-delete" hx-target="#dialog" hx-swap="innerHTML">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">

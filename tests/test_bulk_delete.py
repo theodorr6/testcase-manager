@@ -71,21 +71,44 @@ def _attach(db_session: Session, case: TestCase, payload: bytes = b"log line") -
     return row
 
 
-def _post_confirmation(authed_client: TestClient, ids: list[int], next_value: str) -> TestClient:
+def _step1_htmx(
+    authed_client: TestClient, ids: list[int], next_value: str
+) -> tuple[TestClient, str]:
+    """Step 1 through HTMX; returns (fragment response, its csrf token)."""
     csrf = _csrf(authed_client.get(LIST).text)
     response = authed_client.post(
-        BULK_DELETE, data={"csrf_token": csrf, "next": next_value, "case_id": ids}
+        BULK_DELETE,
+        headers=HX,
+        data={"csrf_token": csrf, "next": next_value, "case_id": ids},
     )
     assert response.status_code == 200, f"confirmation failed: {response.status_code}"
+    return response, _csrf(response.text)
+
+
+def _confirm_htmx(
+    authed_client: TestClient, ids: list[int], next_value: str
+) -> TestClient:
+    """Both steps through HTMX; returns the confirm response (a 204 + HX-Refresh)."""
+    _, token = _step1_htmx(authed_client, ids, next_value)
+    response = authed_client.post(
+        CONFIRM, headers=HX, data={"csrf_token": token, "next": next_value, "case_id": ids}
+    )
+    assert response.status_code == 204, f"confirm failed: {response.status_code}"
     return response
 
 
-def _confirm(authed_client: TestClient, ids: list[int], next_value: str) -> TestClient:
-    """Both steps, in order; returns the confirm response (a 303)."""
-    confirmation = _post_confirmation(authed_client, ids, next_value)
+def _confirm_non_htmx(
+    authed_client: TestClient, ids: list[int], next_value: str
+) -> TestClient:
+    """A hand-built step 2 with no step 1: the URL still accepts a form POST
+    (spec.md §4), and the csrf token comes from any page."""
     response = authed_client.post(
         CONFIRM,
-        data={"csrf_token": _csrf(confirmation.text), "next": next_value, "case_id": ids},
+        data={
+            "csrf_token": _csrf(authed_client.get(LIST).text),
+            "next": next_value,
+            "case_id": ids,
+        },
     )
     assert response.status_code == 303, f"confirm failed: {response.status_code}"
     return response
@@ -144,8 +167,7 @@ def test_confirming_deletes_exactly_the_selected_and_leaves_the_rest(
     survivor = _extra_case(db_session, test_cases)
     ids = [case.id for case in test_cases]
 
-    response = _confirm(authed_client, ids, "/test-cases")
-    assert response.headers["location"] == "/test-cases"
+    _confirm_htmx(authed_client, ids, "/test-cases")
 
     db_session.expire_all()
     for case_id in ids:
@@ -164,7 +186,8 @@ def test_confirmation_shows_the_count_and_no_names(
     # The count-only confirmation is the decision on record
     # (DECISIONS.md 2026-11-25): assert the absence, since that is the
     # decision being held.
-    html = _post_confirmation(authed_client, [case.id for case in test_cases], "/test-cases").text
+    html, _ = _step1_htmx(authed_client, [case.id for case in test_cases], "/test-cases")
+    html = html.text
     assert "Delete 3 test cases?" in html
     for case in test_cases:
         assert case.name not in html
@@ -177,9 +200,10 @@ def test_confirmation_shows_the_count_and_no_names(
 def test_confirmation_carries_the_selection_as_hidden_fields(
     authed_client: TestClient, test_cases: list[TestCase]
 ) -> None:
-    html = _post_confirmation(
+    html, _ = _step1_htmx(
         authed_client, [test_cases[0].id, test_cases[1].id], "/test-cases"
-    ).text
+    )
+    html = html.text
     assert f'name="case_id" value="{test_cases[0].id}"' in html
     assert f'name="case_id" value="{test_cases[1].id}"' in html
     assert f'name="case_id" value="{test_cases[2].id}"' not in html
@@ -195,7 +219,7 @@ def test_attachment_rows_and_files_go_with_the_cases(
     file_path = Path(get_settings().UPLOAD_DIR) / row.stored_name
     assert file_path.is_file()
 
-    _confirm(authed_client, [case.id], "/test-cases")
+    _confirm_htmx(authed_client, [case.id], "/test-cases")
 
     db_session.expire_all()
     assert db_session.get(TestCase, case.id) is None
@@ -207,8 +231,8 @@ def test_attachment_rows_and_files_go_with_the_cases(
 def test_an_id_that_no_longer_exists_is_skipped_not_an_error(
     authed_client: TestClient, db_session: Session, test_cases: list[TestCase]
 ) -> None:
-    response = _confirm(authed_client, [test_cases[0].id, 999999], "/test-cases")
-    assert response.status_code == 303
+    response = _confirm_htmx(authed_client, [test_cases[0].id, 999999], "/test-cases")
+    assert response.status_code == 204
 
     db_session.expire_all()
     assert db_session.get(TestCase, test_cases[0].id) is None
@@ -220,32 +244,51 @@ def test_an_id_that_no_longer_exists_is_skipped_not_an_error(
     assert "2 test cases deleted" not in html
 
 
-def test_empty_selection_re_renders_the_list_with_a_message(
+def test_non_htmx_step1_redirects_to_the_list_and_deletes_nothing(
     authed_client: TestClient, db_session: Session, test_cases: list[TestCase]
 ) -> None:
-    response = authed_client.post(
-        BULK_DELETE, data={"csrf_token": _csrf(authed_client.get(LIST).text), "next": "/test-cases"}
-    )
-    assert response.status_code == 200
-    html = response.text
-    assert "<html" in html  # the list page, not a confirmation
-    assert "Select at least one test case" in html
-    assert "Delete 0" not in html
+    # spec.md §4 (24b follow-up): the web UI requires JavaScript, and a plain
+    # browser gets a redirect to the list — the shape /test-cases/new and
+    # /edit use — never an unstyled fallback (DECISIONS.md 2026-11-11). A
+    # selection in hand changes nothing: the confirmation is a dialog's
+    # contents, and a plain browser cannot open the dialog.
+    csrf = _csrf(authed_client.get(LIST).text)
+    for ids in ([], [case.id for case in test_cases]):
+        response = authed_client.post(
+            BULK_DELETE, data={"csrf_token": csrf, "next": "/test-cases", "case_id": ids}
+        )
+        assert response.status_code == 303
+        assert response.headers["location"] == "/test-cases"
     db_session.expire_all()
     for case in test_cases:
+        assert db_session.get(TestCase, case.id) is not None
+
+
+def test_a_hand_built_step2_still_deletes(
+    authed_client: TestClient, db_session: Session, test_cases: list[TestCase]
+) -> None:
+    # spec.md §4's kept rule: every operation is a URL that accepts a form
+    # POST. Step 1 is gone for plain browsers, but step 2 still stands on its
+    # own — the csrf token comes from any page.
+    response = _confirm_non_htmx(authed_client, [test_cases[0].id], "/test-cases")
+    assert response.headers["location"] == "/test-cases"
+    db_session.expire_all()
+    assert db_session.get(TestCase, test_cases[0].id) is None
+    for case in test_cases[1:]:
         assert db_session.get(TestCase, case.id) is not None
 
 
 def test_confirming_an_empty_selection_deletes_nothing(
     authed_client: TestClient, db_session: Session, test_cases: list[TestCase]
 ) -> None:
-    # A hand-built POST: the page never offers it, but it must not 500 and
-    # must not delete.
+    # A hand-built POST: nothing ever offers it, but it must not 500 and
+    # must not delete — it redirects like everything else plain now does.
     response = authed_client.post(
         CONFIRM,
         data={"csrf_token": _csrf(authed_client.get(LIST).text), "next": "/test-cases"},
     )
-    assert response.status_code == 200
+    assert response.status_code == 303
+    assert response.headers["location"] == "/test-cases"
     db_session.expire_all()
     for case in test_cases:
         assert db_session.get(TestCase, case.id) is not None
@@ -254,10 +297,12 @@ def test_confirming_an_empty_selection_deletes_nothing(
 def test_a_broken_case_id_is_ignored_not_an_error(
     authed_client: TestClient, db_session: Session, test_cases: list[TestCase]
 ) -> None:
+    csrf = _csrf(authed_client.get(LIST).text)
     response = authed_client.post(
         BULK_DELETE,
+        headers=HX,
         data={
-            "csrf_token": _csrf(authed_client.get(LIST).text),
+            "csrf_token": csrf,
             "next": "/test-cases",
             "case_id": ["not-an-id", test_cases[0].id],
         },
@@ -397,7 +442,9 @@ def test_bulk_delete_requires_login(client: TestClient, test_cases: list[TestCas
 def test_unsafe_next_falls_back_to_the_list(
     authed_client: TestClient, test_cases: list[TestCase], next_value: str
 ) -> None:
-    response = _confirm(authed_client, [test_cases[0].id], next_value)
+    # The guard now bites on the non-HTMX confirm (the 303's target): the
+    # HTMX answer is HX-Refresh, which reloads the page and ignores next.
+    response = _confirm_non_htmx(authed_client, [test_cases[0].id], next_value)
     assert response.headers["location"] == "/test-cases"
 
 
@@ -407,17 +454,15 @@ def test_a_real_filtered_path_is_honoured(
     team = db_session.scalars(select(Team).where(Team.name == "Payments")).one()
     next_value = f"/test-cases?team_id={team.id}"
 
-    confirmation = _post_confirmation(authed_client, [test_cases[0].id], next_value)
-    # Cancel returns to the filtered list the user came from.
-    assert f'href="{next_value}"' in confirmation.text
-    # So does the post-delete redirect.
+    # The step-1 fragment carries the filtered path into the hidden field
+    # (the dialog's Cancel is a close, so the return target matters to the
+    # non-HTMX confirm only).
+    fragment, token = _step1_htmx(authed_client, [test_cases[0].id], next_value)
+    assert f'name="next" value="{next_value}"' in fragment.text
+    # And the post-delete redirect honours it.
     response = authed_client.post(
         CONFIRM,
-        data={
-            "csrf_token": _csrf(confirmation.text),
-            "next": next_value,
-            "case_id": [test_cases[0].id],
-        },
+        data={"csrf_token": token, "next": next_value, "case_id": [test_cases[0].id]},
     )
     assert response.status_code == 303
     assert response.headers["location"] == next_value

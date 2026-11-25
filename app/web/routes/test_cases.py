@@ -516,14 +516,8 @@ def _render_list(
     db: Session,
     filters: ListFilters,
     user: User,
-    message: str | None = None,
 ) -> HTMLResponse:
-    """The list page for the given filters (iteration 24).
-
-    message is the one-shot inline notice the bulk delete steps drop here
-    when there is nothing selected — the list re-rendered, not a
-    confirmation for zero.
-    """
+    """The list page for the given filters (iteration 4)."""
     cases = search(
         db,
         q=filters.q,
@@ -610,7 +604,6 @@ def _render_list(
             "selected_team_id": filters.team_id,
             "selected_folder_id": filters.folder_id,
             "selected_unfiled": filters.unfiled,
-            "bulk_delete_message": message,
         },
         user=user,
     )
@@ -1014,9 +1007,9 @@ def _case_ids(form: FormData) -> list[int]:
     return ids
 
 
-# The one-shot notice for an empty (or all-broken) selection: the list
-# re-renders with it (no-JS), or the dialog carries it (HTMX — a full page
-# in a dialog is the 16 bug) — never a confirmation for zero.
+# The one-shot notice for an empty (or all-broken) selection: the dialog
+# carries it (a full page in a dialog is the 16 bug) — never a confirmation
+# for zero.
 BULK_DELETE_EMPTY_MESSAGE = "Select at least one test case before deleting."
 
 
@@ -1038,35 +1031,34 @@ async def bulk_delete_confirm(
     form = await request.form()
     ids = _case_ids(form)
     is_htmx = request.headers.get("HX-Request") == "true"
+    if not is_htmx:
+        # spec.md §4: the web UI requires JavaScript, and a plain browser gets
+        # a redirect to the list — the shape /test-cases/new and /edit use —
+        # never an unstyled fallback (DECISIONS.md 2026-11-11). A selection in
+        # hand changes nothing: the confirmation is a dialog's contents, and a
+        # plain browser cannot open the dialog. The URL still ACCEPTS the form
+        # POST (spec.md §4's kept rule) — it answers the redirect.
+        return RedirectResponse(url="/test-cases", status_code=303)
     if not ids:
-        if is_htmx:
-            # The message rides the dialog fragment: a full page here would
-            # be swapped into the dialog (24b, section 3).
-            return render(
-                request,
-                "test_cases/_bulk_delete.html",
-                {"message": BULK_DELETE_EMPTY_MESSAGE},
-                user=user,
-                page=False,
-            )
-        return _render_list(
+        # The message rides the dialog fragment: a full page here would
+        # be swapped into the dialog (24b, section 3).
+        return render(
             request,
-            db,
-            _filters_from_query(db, request.query_params),
-            user,
-            message=BULK_DELETE_EMPTY_MESSAGE,
+            "test_cases/_bulk_delete.html",
+            {"message": BULK_DELETE_EMPTY_MESSAGE},
+            user=user,
+            page=False,
         )
     # Count only, no names: the decision on record (DECISIONS.md 2026-11-25).
     # next goes through the shared guard (iteration 24, section 3) — and the
     # confirm step validates it again, because a confirmation can be edited
-    # before it is submitted. The page is the no-JS path; HTMX gets the
-    # dialog fragment (24b) and must not pop the flash.
+    # before it is submitted. page=False: a fragment must not pop the flash.
     return render(
         request,
-        "test_cases/_bulk_delete.html" if is_htmx else "test_cases/bulk_delete.html",
+        "test_cases/_bulk_delete.html",
         {"case_ids": ids, "next_path": safe_next(str(form.get("next") or ""))},
         user=user,
-        page=not is_htmx,
+        page=False,
     )
 
 
@@ -1087,8 +1079,10 @@ async def bulk_delete_execute(
     next_path = safe_next(str(form.get("next") or ""))
     is_htmx = request.headers.get("HX-Request") == "true"
     if not ids:
-        # A hand-built POST: the confirmation only ever renders with at
-        # least one id, but this must not 500 and must not delete.
+        # Nothing ever offers this (the dialog's confirm form only renders
+        # with at least one id), but a hand-built POST must not 500 and must
+        # not delete: the dialog gets the message fragment, a plain browser
+        # the redirect, like step 1.
         if is_htmx:
             return render(
                 request,
@@ -1097,13 +1091,7 @@ async def bulk_delete_execute(
                 user=user,
                 page=False,
             )
-        return _render_list(
-            request,
-            db,
-            _filters_from_query(db, request.query_params),
-            user,
-            message=BULK_DELETE_EMPTY_MESSAGE,
-        )
+        return RedirectResponse(url=next_path, status_code=303)
     # Per case, through the single-case path: the attachment rows and FILES
     # go with them, and the commit-then-unlink ordering (20a) is preserved.
     # A case someone else deleted between the two steps is skipped, not an
