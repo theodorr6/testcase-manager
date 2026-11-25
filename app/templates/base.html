@@ -104,11 +104,30 @@
     {% if flash %}{{ toast(flash.text, flash.href, flash.label) }}{% endif %}
     <header class="sticky top-0 z-10 border-b border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900">
       <div class="max-w-6xl mx-auto px-4 flex items-center justify-between py-2">
-        {#- The wordmark is the link home (25b): the *Test cases* nav link it
-            duplicated is gone, and *Admin* moved into the account menu below.
-            Two-column header: the way home on the left, the account on the
-            right. -#}
-        <a href="/test-cases" class="font-semibold text-slate-900 dark:text-slate-100">Test Case Manager</a>
+        {#- The wordmark is the pill that is the link home (25b): the
+            *Test cases* nav link it duplicated is gone, and *Admin* moved
+            into the account menu below — two-column header, the way home on
+            the left, the account on the right. The mark is an <img> of
+            /static/favicon.svg, NOT an inline copy of its path: one source
+            of truth — change the favicon and the header follows, an inline
+            second copy would drift from it. Do not "tidy" this into inline
+            SVG. The alt="" plus aria-hidden is deliberate: the wordmark
+            text is the link's accessible name, and an announced icon beside
+            it would be a duplicate. The hover is a slightly stronger pill
+            fill, not a colour change — the pill is the hit area, not just
+            the text. The focus ring (the §9 token, unchanged) has to read
+            against the pill's own slate fill in both themes, not just the
+            page behind it. Proportions: the space around the mark is equal
+            on the three sides it touches — 6px of py-1.5 top and bottom and
+            6px of pl-1.5 left around the size-5 mark — and the mark is
+            sized to sit slightly above the text's cap height rather than
+            overpower it. Changing one number breaks one of those two
+            things; pr-3 keeps the text's right margin wider on purpose.
+            The pill stays 32px tall, so the header height — and the sticky
+            header, sidebar and toast that sit against it — do not move. -#}
+        <a href="/test-cases" class="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 py-1.5 pl-1.5 pr-3 font-medium text-slate-900 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700 cursor-pointer focus:outline-none focus:ring-2 focus:ring-indigo-500">
+          <img src="/static/favicon.svg" alt="" aria-hidden="true" class="size-5">
+          Test Case Manager</a>
         <div class="flex items-center gap-3">
           {% block user %}
           {% if current_user %}

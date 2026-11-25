@@ -64,12 +64,18 @@ def _post_password_change(
 # --- the header (25b, section 1) ---------------------------------------------------
 
 
-def test_wordmark_links_to_the_list(authed_client: TestClient) -> None:
+def test_wordmark_links_home_and_carries_the_favicon_mark(
+    authed_client: TestClient
+) -> None:
+    # Pinned to what can actually regress — the link to home and the favicon
+    # mark inside it. NOT the class string: styling is checked by eye, and a
+    # test that fails for a padding change trains people to edit tests
+    # (this one was rewritten twice for exactly that).
     header = _header(authed_client.get(LIST).text)
-    assert (
-        '<a href="/test-cases" class="font-semibold text-slate-900 dark:text-slate-100">'
-        "Test Case Manager</a>"
-    ) in header
+    match = re.search(r'<a href="/test-cases".*?</a>', header, re.S)
+    assert match, "no /test-cases link in the header"
+    assert 'src="/static/favicon.svg"' in match.group(0)
+    assert 'aria-hidden="true"' in match.group(0)
 
 
 def test_header_has_no_test_cases_or_admin_nav_link(
