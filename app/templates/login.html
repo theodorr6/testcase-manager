@@ -7,8 +7,8 @@
 
 {% block content %}
 <div class="max-w-sm mx-auto">
-  <div class="bg-white border border-slate-200 rounded-lg p-6">
-    <h1 class="font-semibold text-slate-900">Sign in</h1>
+  <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg p-6">
+    <h1 class="font-semibold text-slate-900 dark:text-slate-100">Sign in</h1>
     <form method="post" action="/login" class="mt-4 flex flex-col gap-4">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       {% if error %}

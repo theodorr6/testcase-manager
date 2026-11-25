@@ -4,8 +4,8 @@
 {% block title %}Something went wrong — Test Case Manager{% endblock %}
 
 {% block content %}
-<div class="max-w-md mx-auto mt-12 bg-white border border-slate-200 rounded-lg shadow-sm p-6">
-  <h1 class="font-semibold text-slate-900 text-lg">Something went wrong</h1>
+<div class="max-w-md mx-auto mt-12 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg shadow-sm p-6">
+  <h1 class="font-semibold text-slate-900 dark:text-slate-100 text-lg">Something went wrong</h1>
   <p class="mt-2">An unexpected error occurred and has been logged. Try again, or ask an admin if it keeps happening.</p>
   <p class="mt-4">{{ link("Back to test cases", href="/test-cases") }}</p>
 </div>

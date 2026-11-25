@@ -1,12 +1,10 @@
 {#- Alert macros for one-off page messages (form errors, save confirmations).
-    border-indigo-200 (info) and text-rose-700 (error) have no dark partner
-    yet: the spec.md §9 table is silent on them, and the table is the whole
-    vocabulary (23a, section 4; the question is in progress.md). -#}
+    Dark partners from the spec.md §9 table. -#}
 {% macro alert(message, variant="info") -%}
 {% set styles = {
-  "info": "border-indigo-200 bg-indigo-50 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300",
+  "info": "border-indigo-200 bg-indigo-50 text-indigo-700 dark:border-indigo-800 dark:bg-indigo-950 dark:text-indigo-300",
   "success": "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-400",
-  "error": "border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-800 dark:bg-rose-950",
+  "error": "border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-800 dark:bg-rose-950 dark:text-rose-300",
 }[variant] %}
 <div role="alert" class="rounded-lg border px-4 py-3 text-sm {{ styles }}">
   {{ message }}

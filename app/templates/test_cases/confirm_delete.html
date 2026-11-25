@@ -11,12 +11,12 @@
 {#- A real page rather than a JS confirm(): it works without JavaScript, it is
     testable, and the reader sees what they are about to destroy (spec.md §2:
     no soft deletes, so this cannot be undone). -#}
-<div class="mt-4 max-w-xl rounded-lg border border-slate-200 bg-white p-4">
-  <h1 class="text-lg font-semibold text-slate-900">Delete this test case?</h1>
-  <p class="mt-2 text-sm text-slate-700">
+<div class="mt-4 max-w-xl rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-4">
+  <h1 class="text-lg font-semibold text-slate-900 dark:text-slate-100">Delete this test case?</h1>
+  <p class="mt-2 text-sm text-slate-700 dark:text-slate-200">
     <strong>TC-{{ case.id }} — {{ case.name }}</strong> ({{ case.steps | length }} steps)
   </p>
-  <p class="mt-1 text-sm text-rose-600">This cannot be undone. The case and its steps are deleted for good.</p>
+  <p class="mt-1 text-sm text-rose-600 dark:text-rose-400">This cannot be undone. The case and its steps are deleted for good.</p>
   <form method="post" action="/test-cases/{{ case.id }}/delete" class="mt-4">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <div class="flex items-center gap-2">

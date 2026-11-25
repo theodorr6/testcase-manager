@@ -4,14 +4,14 @@
     page: the <dialog> in base.html is the swap target, and render() supplies
     the CSRF token the usual way. The form's hx-target is the dialog itself:
     a 400 re-render must replace the whole dialog, not nest a form in a form. -#}
-<h2 class="font-semibold text-slate-900">New folder{% if team %} in {{ team.name }}{% endif %}</h2>
+<h2 class="font-semibold text-slate-900 dark:text-slate-100">New folder{% if team %} in {{ team.name }}{% endif %}</h2>
 <form id="new-folder-form" method="post" action="/folders" class="mt-3"
       hx-post="/folders" hx-target="#folder-dialog" hx-swap="innerHTML">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
   <input type="hidden" name="team_id" value="{{ team.id if team else '' }}">
   {{ field("Name", "name", text_input("name", value=name, required=True), error=errors.get("name")) }}
   {% if errors.get("team_id") %}
-  <p class="mt-1 text-xs text-rose-600">{{ errors["team_id"] }}</p>
+  <p class="mt-1 text-xs text-rose-600 dark:text-rose-400">{{ errors["team_id"] }}</p>
   {% endif %}
 </form>
 <div class="mt-4 flex items-center justify-end gap-2">

@@ -1,14 +1,10 @@
 {#- Badge macros. Pill labels for Type, Team and the Automated flag. -#}
 {% macro badge(label, variant="neutral") -%}
-{#- Dark partners from the spec.md §9 table. The warning variant is held
-    back as a pair: bg-amber-50 has no partner in the table (it is the whole
-    vocabulary — inventing one is how a palette drifts), and painting only
-    the text would leave amber-400 on the pale light fill (23a, section 4;
-    the question is in progress.md). -#}
+{#- Dark partners from the spec.md §9 table. -#}
 {% set styles = {
   "neutral": "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200",
   "positive": "bg-emerald-50 text-emerald-600 dark:bg-emerald-950 dark:text-emerald-400",
-  "warning": "bg-amber-50 text-amber-700",
+  "warning": "bg-amber-50 text-amber-700 dark:bg-amber-950 dark:text-amber-400",
   "danger": "bg-rose-50 text-rose-600 dark:bg-rose-950 dark:text-rose-400",
 }[variant] %}
 <span class="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium {{ styles }}">

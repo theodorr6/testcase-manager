@@ -8,11 +8,11 @@
 {% block title %}Design reference — Test Case Manager{% endblock %}
 
 {% block content %}
-<h1 class="text-lg font-semibold text-slate-900">Design reference</h1>
-<p class="mt-1 text-slate-500">Every component macro, rendered once. Sample content is invented.</p>
+<h1 class="text-lg font-semibold text-slate-900 dark:text-slate-100">Design reference</h1>
+<p class="mt-1 text-slate-500 dark:text-slate-400">Every component macro, rendered once. Sample content is invented.</p>
 
 <section class="mt-6">
-  <h2 class="font-semibold text-slate-900">Buttons</h2>
+  <h2 class="font-semibold text-slate-900 dark:text-slate-100">Buttons</h2>
   <div class="mt-2 flex flex-wrap items-center gap-3">
     {{ button("Save test case") }}
     {{ button("Cancel", variant="secondary", type="button") }}
@@ -22,7 +22,7 @@
 </section>
 
 <section class="mt-6">
-  <h2 class="font-semibold text-slate-900">Badges</h2>
+  <h2 class="font-semibold text-slate-900 dark:text-slate-100">Badges</h2>
   <div class="mt-2 flex flex-wrap items-center gap-2">
     {{ badge("Regression", variant="neutral") }}
     {{ badge("Automated", variant="positive") }}
@@ -32,7 +32,7 @@
 </section>
 
 <section class="mt-6">
-  <h2 class="font-semibold text-slate-900">Form controls</h2>
+  <h2 class="font-semibold text-slate-900 dark:text-slate-100">Form controls</h2>
   <div class="mt-2 grid gap-4">
     {{ field("Name", "sample_name", text_input("sample_name", placeholder="Log in as a QA engineer")) }}
     {{ field("Description", "sample_description",
@@ -46,7 +46,7 @@
 </section>
 
 <section class="mt-6">
-  <h2 class="font-semibold text-slate-900">Table</h2>
+  <h2 class="font-semibold text-slate-900 dark:text-slate-100">Table</h2>
   <div class="mt-2">
     {% call table(["Display ID", "Name", "Type", "Team", "Automated"]) %}
     <tr>
@@ -75,14 +75,14 @@
 </section>
 
 <section class="mt-6">
-  <h2 class="font-semibold text-slate-900">Empty state</h2>
+  <h2 class="font-semibold text-slate-900 dark:text-slate-100">Empty state</h2>
   <div class="mt-2">
     {{ empty_state("No test cases match this filter.", link_button("Clear filters", href="/_design")) }}
   </div>
 </section>
 
 <section class="mt-6">
-  <h2 class="font-semibold text-slate-900">Alerts</h2>
+  <h2 class="font-semibold text-slate-900 dark:text-slate-100">Alerts</h2>
   <div class="mt-2 grid gap-3">
     {{ alert("The list refreshes whenever a filter changes.", variant="info") }}
     {{ alert("Test case TC-1 was saved.", variant="success") }}

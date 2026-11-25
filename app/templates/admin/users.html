@@ -8,12 +8,12 @@
 
 {% block content %}
 <div class="flex items-center justify-between">
-  <h1 class="text-lg font-semibold text-slate-900">Users</h1>
+  <h1 class="text-lg font-semibold text-slate-900 dark:text-slate-100">Users</h1>
   {{ link_button("Teams", href="/admin/teams") }}
   {{ link_button("Test case types", href="/admin/types") }}
 </div>
 {#- The vocabulary is the point (GLOSSARY.md): inactive, never deleted. -#}
-<p class="mt-1 text-sm text-slate-500">
+<p class="mt-1 text-sm text-slate-500 dark:text-slate-400">
   Deactivating a user ends their access at their next request; their cases keep their authorship.
 </p>
 
@@ -39,10 +39,10 @@
         {{ button("Save", variant="secondary") }}
       </form>
       {% if row_errors.get(row.id, {}).get("username") %}
-      <p class="mt-1 text-xs text-rose-600">{{ row_errors[row.id]["username"] }}</p>
+      <p class="mt-1 text-xs text-rose-600 dark:text-rose-400">{{ row_errors[row.id]["username"] }}</p>
       {% endif %}
       {% if row_messages.get(row.id) %}
-      <p class="mt-1 text-xs text-rose-600">{{ row_messages[row.id] }}</p>
+      <p class="mt-1 text-xs text-rose-600 dark:text-rose-400">{{ row_messages[row.id] }}</p>
       {% endif %}
     </td>
     <td class="px-4 py-2">
@@ -68,16 +68,16 @@
         {{ text_input("password_confirm", type="password", required=True) }}
         <div>{{ button("Set password", variant="secondary") }}</div>
         {% if password_errors.get(row.id, {}).get("password") %}
-        <p class="text-xs text-rose-600">{{ password_errors[row.id]["password"] }}</p>
+        <p class="text-xs text-rose-600 dark:text-rose-400">{{ password_errors[row.id]["password"] }}</p>
         {% endif %}
         {% if password_errors.get(row.id, {}).get("password_confirm") %}
-        <p class="text-xs text-rose-600">{{ password_errors[row.id]["password_confirm"] }}</p>
+        <p class="text-xs text-rose-600 dark:text-rose-400">{{ password_errors[row.id]["password_confirm"] }}</p>
         {% endif %}
       </form>
     </td>
     <td class="px-4 py-2">
       {% if self_row %}
-      <p class="text-xs text-slate-500">You cannot change your own admin access.</p>
+      <p class="text-xs text-slate-500 dark:text-slate-400">You cannot change your own admin access.</p>
       {% else %}
       <form method="post" action="/admin/users/{{ row.id }}/active" class="flex items-center gap-2">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
@@ -89,7 +89,7 @@
       {#- The refusal message renders even on the self row: the button is
           hidden there, but a hand-built post still reaches the service. -#}
       {% if active_errors.get(row.id) %}
-      <p class="mt-1 text-xs text-rose-600">{{ active_errors[row.id] }}</p>
+      <p class="mt-1 text-xs text-rose-600 dark:text-rose-400">{{ active_errors[row.id] }}</p>
       {% endif %}
     </td>
   </tr>
@@ -97,8 +97,8 @@
   {% endcall %}
 </div>
 
-<div class="mt-6 max-w-md rounded-lg border border-slate-200 bg-white p-4">
-  <h2 class="font-semibold text-slate-900">Create a user</h2>
+<div class="mt-6 max-w-md rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-4">
+  <h2 class="font-semibold text-slate-900 dark:text-slate-100">Create a user</h2>
   <form method="post" action="/admin/users" class="mt-3 space-y-3">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     {{ field("Username", "username", text_input("username", value=add_username, required=True), error=add_errors.get("username")) }}

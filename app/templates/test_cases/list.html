@@ -21,7 +21,7 @@
 
 {% block content %}
 <div class="flex items-center justify-between">
-  <h1 class="text-lg font-semibold text-slate-900">Test cases ({{ cases | length }})</h1>
+  <h1 class="text-lg font-semibold text-slate-900 dark:text-slate-100">Test cases ({{ cases | length }})</h1>
   {#- Opens the case dialog (iteration 18): a button, like the sidebar's menu
       items (16) — a fragment has no page to land on, so there is no href. The
       button carries the sidebar selection, so the form's Team and Folder
@@ -55,7 +55,7 @@
 </form>
 
 {% if is_filtered %}
-<p class="mt-3 text-sm text-slate-500">{{ cases | length }} filtered test case{{ "s" if cases | length != 1 else "" }}</p>
+<p class="mt-3 text-sm text-slate-500 dark:text-slate-400">{{ cases | length }} filtered test case{{ "s" if cases | length != 1 else "" }}</p>
 {% endif %}
 
 {% if cases %}

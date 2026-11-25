@@ -33,10 +33,10 @@
       {{ field("Prerequisites", "prerequisites", textarea("prerequisites", value=prerequisites, rows=2), error=errors.get("prerequisites")) }}
       {{ field("Description", "description", textarea("description", value=description, rows=4), error=errors.get("description")) }}
 
-      <fieldset class="rounded-lg border border-slate-200 p-3">
-        <legend class="px-1 text-sm font-medium text-slate-900">Steps</legend>
+      <fieldset class="rounded-lg border border-slate-200 dark:border-slate-700 p-3">
+        <legend class="px-1 text-sm font-medium text-slate-900 dark:text-slate-100">Steps</legend>
         {% if errors.get("steps") %}
-        <p class="mb-2 text-xs text-rose-600">{{ errors["steps"] }}</p>
+        <p class="mb-2 text-xs text-rose-600 dark:text-rose-400">{{ errors["steps"] }}</p>
         {% endif %}
         {#- data-steps is the HTMX swap target; steps-rows starts the CSS step
             counter (app/static/css/input.css), so row numbers stay correct after
@@ -51,8 +51,8 @@
             rows, so a label would point at whichever the browser picked first. -#}
         <div class="hidden gap-2 md:grid md:grid-cols-[1.25rem_minmax(0,1fr)_minmax(0,1fr)_5.5rem]">
           <span></span>
-          <span class="text-xs font-medium text-slate-500">Action</span>
-          <span class="text-xs font-medium text-slate-500">Expected result</span>
+          <span class="text-xs font-medium text-slate-500 dark:text-slate-400">Action</span>
+          <span class="text-xs font-medium text-slate-500 dark:text-slate-400">Expected result</span>
           <span></span>
         </div>
         {#- py-1 px-1 -mx-1 is not spacing, do not remove it: overflow-y-auto
@@ -108,8 +108,8 @@
           inside an already-open dialog (20b, section 2). -#}
       {% if existing_attachments %}
       <div>
-        <p class="text-sm font-medium text-slate-900">Existing files</p>
-        <ul class="mt-1 space-y-0.5 text-xs text-slate-500">
+        <p class="text-sm font-medium text-slate-900 dark:text-slate-100">Existing files</p>
+        <ul class="mt-1 space-y-0.5 text-xs text-slate-500 dark:text-slate-400">
           {% for attachment in existing_attachments %}
           <li class="truncate">{{ attachment.original_filename }} — {{ attachment.size_bytes | human_size }}</li>
           {% endfor %}
@@ -124,7 +124,7 @@
           files are gone and the user must pick them again (20a, section 4).
           The note also shows when the files were fine but another field
           failed, which is the easy way to lose them silently. -#}
-      <p class="text-xs text-rose-600">Please re-select your files.</p>
+      <p class="text-xs text-rose-600 dark:text-rose-400">Please re-select your files.</p>
       {% endif %}
     </div>
   </div>

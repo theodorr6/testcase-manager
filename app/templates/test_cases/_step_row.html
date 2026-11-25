@@ -16,7 +16,7 @@
 {% from "components/buttons.html" import button %}
 {% from "components/forms.html" import textarea %}
 <div data-step-row class="grid grid-cols-1 gap-2 md:grid-cols-[1.25rem_minmax(0,1fr)_minmax(0,1fr)_5.5rem]">
-  <span class="step-number mt-2 text-right text-sm text-slate-500"></span>
+  <span class="step-number mt-2 text-right text-sm text-slate-500 dark:text-slate-400"></span>
   {#- aria-label, not a <label>: every row reuses the same two field names,
       so the ids are duplicated across rows and a label would point at
       whichever row the browser picked first (iteration 17). -#}

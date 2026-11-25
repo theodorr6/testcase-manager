@@ -1,8 +1,8 @@
 {#- Button macros. The only place button classes live — every page calls these. -#}
 {% macro _button_classes(variant) -%}
-{#- primary and destructive stay unpainted in dark (23a, section 4): white on
-    indigo-600 and white on rose-600 read in both modes, exactly as the
-    spec.md §9 rule exempts the primary button. -#}
+{#- primary and destructive stay unpainted in dark: white on indigo-600 and
+    white on rose-600 read in both modes, and the spec.md §9 table lists
+    both buttons' colours as deliberately unchanged. -#}
 {% set styles = {
   "primary": "bg-indigo-600 text-white hover:bg-indigo-700",
   "secondary": "border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800",

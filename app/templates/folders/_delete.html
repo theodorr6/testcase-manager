@@ -1,14 +1,14 @@
 {%- from "components/buttons.html" import button -%}
 {#- The delete confirmation's contents (16, spec.md §7). Same fragment
     discipline as _new.html. -#}
-<h2 class="font-semibold text-slate-900">Delete this folder?</h2>
+<h2 class="font-semibold text-slate-900 dark:text-slate-100">Delete this folder?</h2>
 {#- "Moved", not "deleted" — that is what ON DELETE SET NULL does, and the
     count is the entire reason the confirmation exists (11a §4, 16 §5). -#}
-<p class="mt-2 text-sm text-slate-700"><strong>{{ folder.name }}</strong> ({{ folder.team.name }})</p>
+<p class="mt-2 text-sm text-slate-700 dark:text-slate-200"><strong>{{ folder.name }}</strong> ({{ folder.team.name }})</p>
 {% if case_count %}
-<p class="mt-1 text-sm text-slate-700">{{ case_count }} test cases will be moved to Unfiled.</p>
+<p class="mt-1 text-sm text-slate-700 dark:text-slate-200">{{ case_count }} test cases will be moved to Unfiled.</p>
 {% else %}
-<p class="mt-1 text-sm text-slate-500">The folder is empty.</p>
+<p class="mt-1 text-sm text-slate-500 dark:text-slate-400">The folder is empty.</p>
 {% endif %}
 <div class="mt-4 flex items-center justify-end gap-2">
   {#- Cancel is the default focus: it is the safe button, and the destructive
