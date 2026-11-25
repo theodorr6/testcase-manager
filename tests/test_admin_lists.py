@@ -59,7 +59,6 @@ def _update_case(authed_client: TestClient, case: TestCase, **overrides) -> http
         "description": case.description or "",
         "type_id": str(case.type_id),
         "team_id": str(case.team_id),
-        "jira_key": case.jira_key or "",
         "step_action": [step.action for step in case.steps] or ["Open the page"],
         "step_expected_result": [step.expected_result or "" for step in case.steps] or [""],
     }

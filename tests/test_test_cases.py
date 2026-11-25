@@ -1,19 +1,17 @@
 """Tests for the test case list view (iteration 4, spec.md §6 and §7).
 
-Expected values come from the spec: TC-{id} display IDs, the Jira key linked
-through JIRA_BASE_URL or rendered as plain text when it is empty, login
-required, badges for the automated flag.
+Expected values come from the spec: TC-{id} display IDs, login required,
+badges for the automated flag.
 """
 
 import re
 
-import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from app.models.test_case import TestCase
 from app.services.users import create_user
-from tests.conftest import TEST_PASSWORD, TEST_USERNAME, set_settings
+from tests.conftest import TEST_PASSWORD, TEST_USERNAME
 
 LIST = "/test-cases"
 
@@ -76,50 +74,6 @@ def test_rows_show_each_case_type_and_team(
     for case in test_cases:
         assert case.type.name in html
         assert case.team.name in html
-
-
-# --- Jira cell -------------------------------------------------------------------
-
-
-JIRA_LINK = 'class="text-indigo-600 hover:underline dark:text-indigo-400"'
-
-
-def test_jira_key_links_to_base_url(
-    authed_client: TestClient, test_cases: list[TestCase], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    # No trailing slash on purpose: the setting is typed by a human and arrives
-    # both ways, so the join must handle it (spec.md §6).
-    set_settings(monkeypatch, JIRA_BASE_URL="https://jira.example.com")
-    html = authed_client.get(LIST).text
-    # Assert the anchor with its class: the link is invisible without it
-    # (Tailwind preflight strips anchor styling), and a classless anchor would
-    # keep these green.
-    assert f'<a href="https://jira.example.com/QA-1001" {JIRA_LINK}>QA-1001</a>' in html
-    assert f'<a href="https://jira.example.com/QA-2002" {JIRA_LINK}>QA-2002</a>' in html
-
-
-def test_jira_key_is_plain_text_when_base_url_empty(
-    authed_client: TestClient, test_cases: list[TestCase]
-) -> None:
-    html = authed_client.get(LIST).text
-    assert "QA-1001" in html
-    assert "QA-2002" in html
-    # The keys are plain text, not links: no anchor may carry either key.
-    # Scoped to the Jira cell, not to the page's total anchor count
-    # (iteration 7, carry-over b) — that count broke twice already.
-    assert ">QA-1001</a>" not in html
-    assert ">QA-2002</a>" not in html
-
-
-def test_case_without_jira_key_renders_no_link(
-    authed_client: TestClient, test_cases: list[TestCase], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    set_settings(monkeypatch, JIRA_BASE_URL="https://jira.example.com")
-    html = authed_client.get(LIST).text
-    # Exactly the two keyed cases get a Jira href; the keyless case adds none
-    # (scoped to the Jira cell, iteration 7, carry-over b).
-    assert html.count('href="https://jira.example.com/') == 2
-    assert "QA-" not in html.replace("QA-1001", "").replace("QA-2002", "")
 
 
 # --- Owner column (iteration 25c) -------------------------------------------------

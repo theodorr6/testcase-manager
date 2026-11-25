@@ -219,7 +219,6 @@ async def upsert_test_case(
             type_id=case_type.id,
             team_id=team.id,
             is_automated=payload.is_automated,
-            jira_key=payload.jira_key,
             folder_id=folder_id,
             steps=steps,
             author=user,
@@ -239,7 +238,6 @@ async def upsert_test_case(
             type_id=case_type.id,
             team_id=team.id,
             is_automated=payload.is_automated,
-            jira_key=payload.jira_key,
             folder_id=folder_id,
             steps=steps,
             editor=user,
@@ -284,7 +282,6 @@ async def get_test_case(
         team=case.team.name,
         folder=case.folder.name if case.folder is not None else None,
         is_automated=case.is_automated,
-        jira_key=case.jira_key,
         steps=[
             StepOut(
                 position=step.position,

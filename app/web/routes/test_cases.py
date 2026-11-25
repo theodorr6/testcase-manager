@@ -18,7 +18,6 @@ from sqlalchemy.orm import Session
 # isinstance against the fastapi one would silently filter out every file.
 from starlette.datastructures import FormData, QueryParams, UploadFile
 
-from app.core.config import get_settings
 from app.db.session import get_db
 from app.models.attachment import Attachment
 from app.models.folder import Folder
@@ -31,7 +30,7 @@ from app.services import folders as folders_service
 from app.services import users as users_service
 from app.services.test_cases import create, delete, get, search, update, update_cell
 from app.web.deps import require_csrf, require_login
-from app.web.forms import AttachmentUploadForm, CellJiraKeyForm, TestCaseForm, field_errors
+from app.web.forms import AttachmentUploadForm, TestCaseForm, field_errors
 from app.web.redirects import safe_next
 from app.web.templates import render, set_flash, templates
 
@@ -270,7 +269,6 @@ def _parse_form(form: FormData) -> tuple[dict[str, object], list[tuple[str, str]
         team_id=team_id or None,
         folder_id=str(form.get("folder_id", "")) or None,
         is_automated=form.get("is_automated") is not None,
-        jira_key=str(form.get("jira_key", "")),
     )
     return base_values, rows
 
@@ -370,7 +368,6 @@ def _validate_submission(
             team_id=_form_int(base_values["team_id"]),
             folder_id=_form_int(base_values["folder_id"]),
             is_automated=bool(base_values["is_automated"]),
-            jira_key=str(base_values["jira_key"]),
             steps=_stored_steps(rows),
         )
     except ValidationError as exc:
@@ -575,14 +572,11 @@ def _render_list(
     elif filters.unfiled:
         new_params["folder_id"] = "none"
     new_url = "/test-cases/new" + (f"?{urlencode(new_params)}" if new_params else "")
-    # The template may not read settings itself (spec.md §10); the Jira base
-    # URL is passed in so the cell can link or plain-text per spec §6.
     return render(
         request,
         "test_cases/list.html",
         {
             "cases": cases,
-            "jira_base_url": get_settings().JIRA_BASE_URL,
             "q": filters.q or "",
             "type_id": "" if filters.type_id is None else str(filters.type_id),
             "team_id": "" if filters.team_id is None else str(filters.team_id),
@@ -674,7 +668,6 @@ async def new_test_case(
             team_id=prefilled_team,
             folder_id=prefilled_folder,
             is_automated=False,
-            jira_key="",
         ),
         steps=[("", "")] * 3,
         errors={},
@@ -726,7 +719,6 @@ async def create_test_case(
         type_id=result.type_id,
         team_id=result.team_id,
         is_automated=result.is_automated,
-        jira_key=result.jira_key,
         folder_id=result.folder_id,
         steps=result.steps,
         author=user,
@@ -952,9 +944,8 @@ async def export_csv(
             "Team",
             "Automated",
             # The file matches the on-screen order (25c, section 3): Owner
-            # after Automated, before Jira Key.
+            # after Automated.
             "Owner",
-            "Jira Key",
             "Prerequisites",
             "Description",
             "Steps",
@@ -974,7 +965,6 @@ async def export_csv(
                 case.team.name,
                 "Yes" if case.is_automated else "No",
                 case.owner.username,
-                case.jira_key or "",
                 case.prerequisites or "",
                 case.description or "",
                 steps,
@@ -1139,7 +1129,7 @@ async def case_detail(
     return render(
         request,
         "test_cases/detail.html",
-        {"case": case, "jira_base_url": get_settings().JIRA_BASE_URL},
+        {"case": case},
         user=user,
     )
 
@@ -1170,7 +1160,6 @@ async def edit_test_case(
             team_id=case.team_id,
             folder_id=case.folder_id,
             is_automated=case.is_automated,
-            jira_key=case.jira_key or "",
         ),
         steps=[(step.action, step.expected_result or "") for step in case.steps]
         or [("", "")] * 3,  # a stepless case edits like a new one
@@ -1238,7 +1227,6 @@ async def update_test_case(
         type_id=result.type_id,
         team_id=result.team_id,
         is_automated=result.is_automated,
-        jira_key=result.jira_key,
         folder_id=result.folder_id,
         steps=result.steps,
         editor=user,
@@ -1262,7 +1250,7 @@ async def update_test_case(
 # make every model column writable from a URL, author_id and created_at
 # included (25e, section 1). Each field keeps its own
 # small save path because each validates differently (25e, section 2).
-CELL_FIELDS = ("type_id", "is_automated", "owner_id", "jira_key")
+CELL_FIELDS = ("type_id", "is_automated", "owner_id")
 
 # The Automated cell's rows: two options, kept a select on purpose so all four
 # cells behave identically — one interaction to learn (25e, section 2).
@@ -1317,7 +1305,6 @@ def _cell_context(
         "value": value,
         "options": options,
         "error": error,
-        "jira_base_url": get_settings().JIRA_BASE_URL,
     }
 
 
@@ -1338,13 +1325,6 @@ def _validated_cell_value(
         if owner := _allow_if_current(db, User, raw, case.owner_id):
             return owner.id, None
         return None, "Choose an active user."
-    # jira_key: the dialog's own rule — trim, empty → None, 40 characters or
-    # fewer. The shared validator, not a second rule written for the URL
-    # (25e, section 2).
-    try:
-        return CellJiraKeyForm(jira_key=raw).jira_key, None
-    except ValidationError as exc:
-        return None, field_errors(exc)["jira_key"]
 
 
 @router.get("/test-cases/{case_id}/cell/{field}", response_class=HTMLResponse)
@@ -1363,9 +1343,7 @@ async def cell_editor(
     case = _require_case(db, case_id)
     # The select's current value, as a string: the macro compares by str, and
     # the editor must open with what is saved selected.
-    if field == "jira_key":
-        value = case.jira_key or ""
-    elif field == "is_automated":
+    if field == "is_automated":
         value = "true" if case.is_automated else "false"
     elif field == "type_id":
         value = str(case.type_id)
@@ -1411,7 +1389,7 @@ async def save_cell(
     return render(
         request,
         "test_cases/_cell_display.html",
-        {"case": case, "field": field, "jira_base_url": get_settings().JIRA_BASE_URL},
+        {"case": case, "field": field},
         user=user,
         page=False,
     )
@@ -1621,7 +1599,6 @@ async def clone_test_case(
         type_id=source.type_id,
         team_id=source.team_id,
         is_automated=source.is_automated,
-        jira_key=source.jira_key,
         # The source's folder belongs to the source's team, and both are
         # copied from the same row — the "must belong to team_id" rule holds.
         folder_id=source.folder_id,

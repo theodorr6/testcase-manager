@@ -55,7 +55,6 @@ tcm create-case <<'EOF'
   "folder": "Login flow",
   "type": "Regression",
   "is_automated": true,
-  "jira_key": "QA-1234",
   "steps": [
     {"action": "Open the login page", "expected_result": "Username and password fields are shown"}
   ]

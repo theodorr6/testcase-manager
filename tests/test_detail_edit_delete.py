@@ -59,7 +59,6 @@ def _update_form(case: TestCase, **overrides) -> dict:
         "description": case.description or "",
         "type_id": str(case.type_id),
         "team_id": str(case.team_id),
-        "jira_key": case.jira_key or "",
         "step_action": [step.action for step in case.steps],
         "step_expected_result": [step.expected_result or "" for step in case.steps],
     }
@@ -188,7 +187,6 @@ def test_edit_form_populated_with_current_selections(
     assert 'hx-target="#case-dialog"' in html
     assert f'action="/test-cases/{stepped_case.id}"' in html
     assert f'value="{stepped_case.name}"' in html
-    assert 'value="QA-2002"' in html
     # Textareas carry their value as content, not as a value attribute.
     assert "A signed-out browser is open" in html
     # The current type and team must carry the selected attribute — the
@@ -226,7 +224,6 @@ def test_valid_update_changes_fields(
             stepped_case,
             name="Renamed at the keyboard",
             team_id=str(teams["Payments"].id),
-            jira_key="QA-2003",
         )
         | {
             "csrf_token": _csrf(
@@ -245,7 +242,6 @@ def test_valid_update_changes_fields(
     db_session.expire_all()
     assert stepped_case.name == "Renamed at the keyboard"
     assert stepped_case.team_id == teams["Payments"].id
-    assert stepped_case.jira_key == "QA-2003"
 
 
 def test_update_sets_updated_by_and_keeps_author_and_owner(

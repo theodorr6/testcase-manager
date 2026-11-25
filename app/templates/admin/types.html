@@ -17,7 +17,7 @@
 </p>
 
 <div class="mt-4">
-  {% call table(["Name", "Status", ""]) %}
+  {% call table([("Name", ""), ("Status", ""), ("", "")]) %}
   {% for row in rows %}
   <tr{% if not row.is_active %} class="opacity-50"{% endif %}>
     <td class="px-4 py-2">

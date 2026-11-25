@@ -26,7 +26,6 @@ os.environ["SECURE_COOKIES"] = "false"
 os.environ["SHOW_DESIGN_GALLERY"] = "true"  # the /_design tests expect the gallery open
 os.environ["SECRET_KEY"] = "test-secret-key-not-for-production"
 os.environ["DATABASE_URL"] = f"sqlite:///{_TEST_DB}"
-os.environ["JIRA_BASE_URL"] = ""
 # Attachment files land in a throwaway directory, never the developer's
 # UPLOAD_DIR (the storage service creates the directory itself).
 os.environ["UPLOAD_DIR"] = str(_TEST_DIR / "uploads")
@@ -146,9 +145,9 @@ def client(db_session: Session) -> Iterator[TestClient]:
 def test_cases(db_session: Session) -> list[TestCase]:
     """Three cases against the seeded types and two fixture teams.
 
-    One automated with a Jira key, one manual with a Jira key, one manual
-    without; names are distinguishable so list tests can assert per row.
-    Nothing seeds teams or test cases, so the fixture creates both.
+    One automated, two manual; names are distinguishable so list tests can
+    assert per row. Nothing seeds teams or test cases, so the fixture creates
+    both.
     """
     author = create_user(db_session, "author", TEST_PASSWORD)
     payments = Team(name="Payments")
@@ -164,7 +163,6 @@ def test_cases(db_session: Session) -> list[TestCase]:
             type_id=types["Regression"].id,
             team_id=payments.id,
             is_automated=True,
-            jira_key="QA-1001",
             owner_id=author.id,
             author_id=author.id,
         ),
@@ -173,7 +171,6 @@ def test_cases(db_session: Session) -> list[TestCase]:
             type_id=types["Smoke"].id,
             team_id=identity.id,
             is_automated=False,
-            jira_key="QA-2002",
             owner_id=author.id,
             author_id=author.id,
         ),
@@ -182,7 +179,6 @@ def test_cases(db_session: Session) -> list[TestCase]:
             type_id=types["Sanity"].id,
             team_id=payments.id,
             is_automated=False,
-            jira_key=None,
             owner_id=author.id,
             author_id=author.id,
         ),

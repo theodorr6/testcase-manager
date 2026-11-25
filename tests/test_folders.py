@@ -72,7 +72,6 @@ def _post_case_form(authed_client: TestClient, db_session: Session, url: str, **
         "type_id": str(types["Smoke"].id),
         "team_id": str(team.id),
         "folder_id": "",
-        "jira_key": "",
         "step_action": ["Do the thing"],
         "step_expected_result": ["It works"],
     }
@@ -402,7 +401,6 @@ def test_posting_a_folder_from_a_different_team_is_rejected(
             "type_id": str(db_session.scalars(select(TestCaseType)).first().id),
             "team_id": str(team_b.id),
             "folder_id": str(folder.id),
-            "jira_key": "",
             "step_action": ["Do the thing"],
             "step_expected_result": ["It works"],
         },
@@ -440,7 +438,6 @@ def test_editing_a_case_to_a_different_team_clears_its_folder(
             "type_id": str(types[case.type.name].id),
             "team_id": str(team_b.id),
             "folder_id": "",
-            "jira_key": case.jira_key or "",
             "step_action": ["Do the thing"],
             "step_expected_result": ["It works"],
         },

@@ -51,7 +51,6 @@ def _valid_data(authed_client: TestClient, db_session: Session) -> dict:
         "description": "",
         "type_id": str(types["Regression"].id),
         "team_id": str(team.id),
-        "jira_key": "",
         "step_action": ["Open the checkout page"],
         "step_expected_result": ["The page loads"],
     }

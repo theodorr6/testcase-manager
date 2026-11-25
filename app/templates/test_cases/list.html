@@ -118,11 +118,20 @@
     <input type="checkbox" data-select-all aria-label="Select all test cases shown">
   </th>
   {%- endmacro -%}
-  {#- Owner between Automated and Jira: the CSV export follows the on-screen
-      order (25c, section 3), so moving a column here means moving it there.
-      The last, empty header is the row menu's column (25d): it has no label
-      — a ⋮ is the whole affordance, and the button's aria-label names it. -#}
-  {% call table(["ID", "Name", "Type", "Team", "Automated", "Owner", "Jira", ""], select_all_header) %}
+  {#- Owner between Automated and the row menu: the CSV export follows the
+      on-screen order (25c, section 3), so moving a column here means moving
+      it there. The last, empty header is the row menu's column (25d): it has
+      no label — a ⋮ is the whole affordance, and the button's aria-label
+      names it.
+      Fixed widths (25e²): opening an editor must not reflow the row, so the
+      table is table-fixed — each column is set, and Name ("") absorbs the
+      remainder, truncating via its cell's title-bearing wrapper below. Under
+      table-fixed the header row alone sets the widths; the body tds carry
+      none. The set widths are checked against the longest dev values:
+      type "Regression", team "Intellectus" (11), username "teotest1" (8) —
+      the selects (compact, px-2) fit their column's content box, not the
+      padded td. -#}
+  {% call table([("ID", "w-20"), ("Name", ""), ("Type", "w-36"), ("Team", "w-32"), ("Automated", "w-32"), ("Owner", "w-32"), ("", "w-14")], select_all_header) %}
   {% for case in cases %}
   <tr>
     <td class="px-4 py-2">
@@ -131,24 +140,27 @@
       <input type="checkbox" name="case_id" value="{{ case.id }}" aria-label="Select TC-{{ case.id }}">
     </td>
     <td class="px-4 py-2">TC-{{ case.id }}</td>
-    <td class="px-4 py-2">{{ link(case.name, "/test-cases/" ~ case.id) }}</td>
+    {#- The fixed layout no longer lets a long name widen its column (25e²),
+        so it truncates: one line per row (the list is a dense table, spec §9),
+        and the full name stays reachable via title. truncate needs a block
+        box to ellipsize, hence the wrapper around the link. -#}
+    <td class="px-4 py-2"><span class="block truncate" title="{{ case.name }}">{{ link(case.name, "/test-cases/" ~ case.id) }}</span></td>
     {#- The inline-editable cells (25e): each is a <button> that swaps in its
-        editor — one macro for all four, so the display and the routes' answers
+        editor — one macro for all three, so the display and the routes' answers
         are the same markup. Team is NOT one of them: it is 25f, because
         changing a team clears the folder (services/test_cases.py's update). -#}
-    <td class="px-4 py-2">{{ cell_button(case, "type_id", jira_base_url) }}</td>
+    <td class="px-4 py-2">{{ cell_button(case, "type_id") }}</td>
     <td class="px-4 py-2">{{ case.team.name }}</td>
-    <td class="px-4 py-2">{{ cell_button(case, "is_automated", jira_base_url) }}</td>
-    <td class="px-4 py-2">{{ cell_button(case, "owner_id", jira_base_url) }}</td>
-    <td class="px-4 py-2">{{ cell_button(case, "jira_key", jira_base_url) }}</td>
+    <td class="px-4 py-2">{{ cell_button(case, "is_automated") }}</td>
+    <td class="px-4 py-2">{{ cell_button(case, "owner_id") }}</td>
     {#- The row menu (25d, section 1), the sidebar's ⋮ menu construction
         (15b): native popover, CSS anchor positioning, no JavaScript. Each
         row has its OWN anchor name and popover id, keyed on the case id —
         a shared name would send every menu to one button, and a list of
-        forty rows is where that shows up loudly. w-14 (56px) is the column
-        the size-6 button plus px-4 needs: a narrower cell would squeeze
-        Name, which just gained the Owner column in 25c. -#}
-    <td class="w-14 px-4 py-2 text-right">
+        forty rows is where that shows up loudly. The w-14 the column needs
+        (the size-6 button plus px-4) sits on the HEADER, where the fixed
+        layout reads it (25e²). -#}
+    <td class="px-4 py-2 text-right">
       {#- Deliberate inline-style exception (15b, as in the sidebar): the
           anchor name is a per-row custom identifier no utility can express.
           position-area and the fallback flip (last rows, near the viewport

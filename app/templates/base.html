@@ -80,11 +80,14 @@
       // so its refresh waits a microtask until the ticks have happened.
       // The inline cell editor's Escape (25e, section 3): cancels without a
       // request. The editor route sends the display cell it replaced in a
-      // <template>, and Escape swaps that back. The input's blur trigger is
-      // removed BEFORE the swap: restoring would blur the field, and a blur
-      // that still carried its trigger would fire a save with the un-escaped
-      // value — the very request Escape is cancelling. Delegated, like the
-      // rest of this page's script: the editor arrives in the DOM after load.
+      // <template>, and Escape swaps that back. The form's hx-trigger is
+      // removed BEFORE the swap: restoring would blur the field, and a
+      // focusout that still had a save wired to it would fire with the
+      // un-escaped value — the very request Escape is cancelling.
+      // Delegated, like the rest of this page's script: the editor arrives
+      // in the DOM after load. The isConnected guard skips the focusout the
+      // restore itself causes — by then the editor is already out of the
+      // document, and the FOCUSOUT handler below does the cancelling.
       document.addEventListener("keydown", (event) => {
         if (event.key !== "Escape") return;
         const editor = event.target.closest?.("[data-cell-editor]");
@@ -92,11 +95,35 @@
         const td = editor.closest("td");
         const original = editor.querySelector("[data-cell-original]");
         if (!td || !original) return;
-        const control = editor.querySelector("select, input[type='text']");
-        if (control) control.removeAttribute("hx-trigger");
-        td.replaceChildren(...original.content.cloneNodes());
+        editor.querySelector("form")?.removeAttribute("hx-trigger");
+        // The template's .content is a DocumentFragment: the clone is
+        // cloneNode(true) — the singular call with the deep flag. The
+        // plural form does not exist on any node, and a throw on this
+        // line would kill the whole cancel (25e²).
+        td.replaceChildren(...original.content.cloneNode(true).childNodes);
         td.querySelector("button")?.focus();
       });
+
+      // The inline cell editor's clicking-away: the same restore, the same
+      // no-request rule (25e, section 3) — a request here would save or
+      // discard what was typed, and both are wrong for a cancel. The form's
+      // own focusout trigger fires on this very event, and its listener
+      // sits ON the form — so this one listens in the CAPTURE phase, before
+      // the form sees the event, and stops it from propagating: the cancel
+      // must not trigger the save it is cancelling. Focus moving WITHIN the
+      // editor never cancels.
+      document.addEventListener("focusout", (event) => {
+        const editor = event.target?.closest?.("[data-cell-editor]");
+        if (!editor || !editor.isConnected) return;
+        const next = event.relatedTarget;
+        if (next && editor.contains(next)) return;
+        const td = editor.closest("td");
+        const original = editor.querySelector("[data-cell-original]");
+        if (!td || !original) return;
+        event.stopPropagation();
+        td.replaceChildren(...original.content.cloneNode(true).childNodes);
+        td.querySelector("button")?.focus();
+      }, true);
 
       document.addEventListener("change", (event) => {
         const box = event.target;

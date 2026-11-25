@@ -27,7 +27,6 @@ class Settings(BaseSettings):
     SHOW_DESIGN_GALLERY: bool = False
     SECRET_KEY: str
     DATABASE_URL: str = "sqlite:///./tcm.db"
-    JIRA_BASE_URL: str = ""
 
 
 @lru_cache

@@ -2,56 +2,39 @@
     so the list's rows and the cell routes' answers render the SAME markup:
     the POST answers with "the cell, displayed", the GET's <template> carries
     the display the editor replaces, and a second copy of this markup in any
-    template would drift from the list. The four editable fields and their
-    labels (spec.md §6, Inline editing): Team is deliberately absent — it is
-    25f, because changing a team clears the folder. -#}
+    template would drift from the list. The editable fields and their labels
+    (spec.md §6, Inline editing): Team is deliberately absent — it is
+    25f, because changing a team clears the folder. Every field is a select:
+    the list's one text editor was removed with its field in 25e². -#}
 {% from "components/badges.html" import badge %}
-{% from "components/buttons.html" import link %}
 
 {% set cell_labels = {
   "type_id": "Type",
   "is_automated": "Automated",
   "owner_id": "Owner",
-  "jira_key": "Jira key",
 } %}
 
-{% macro cell_display(case, field, jira_base_url="") -%}
+{% macro cell_display(case, field) -%}
 {%- if field == "type_id" -%}
 {{ badge(case.type.name) }}
 {%- elif field == "is_automated" -%}
 {{ badge("Automated", variant="positive") if case.is_automated else badge("Manual") }}
 {%- elif field == "owner_id" -%}
 {{ case.owner.username }}
-{%- elif field == "jira_key" -%}
-{%- if case.jira_key -%}
-{#- rstrip so a JIRA_BASE_URL typed with or without a trailing slash both work -#}
-{%- if jira_base_url -%}
-{{ link(case.jira_key, jira_base_url.rstrip('/') ~ '/' ~ case.jira_key) }}
-{%- else -%}
-{{ case.jira_key }}
-{%- endif -%}
-{%- else -%}
-{#- An empty key still has to be clickable: a zero-content button is a
-    zero-size target. The muted dash is the §9 placeholder token, not a
-    value — the cell is empty, and saving an empty editor clears it. -#}
-<span class="text-slate-400 dark:text-slate-500">—</span>
-{%- endif -%}
 {%- endif -%}
 {%- endmacro %}
 
-{% macro cell_button(case, field, jira_base_url="") -%}
+{% macro cell_button(case, field) -%}
 {#- The display cell (25e, section 3): a <button>, not a div with a click
     handler — it must be reachable by keyboard (click OR Enter opens the
     editor) and it announces itself. The hover colour is §9's for exactly
     this: an editable cell is a control, and the rule §9 excludes is form
     inputs, which this is not until it is clicked. cursor-pointer, as every
-    button carries it (25a²). The Jira link inside stays a link: the click
-    on it goes to Jira, the click anywhere else on the cell opens the
-    editor. -#}
+    button carries it (25a²). -#}
 <button type="button"
         aria-label="Edit {{ cell_labels[field] }} for TC-{{ case.id }}"
         hx-get="/test-cases/{{ case.id }}/cell/{{ field }}" hx-target="closest td" hx-swap="innerHTML"
         class="inline-flex max-w-full cursor-pointer items-center gap-1 rounded-md px-1 py-0.5 -mx-1 text-left text-sm hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:hover:bg-slate-800">
-  {{ cell_display(case, field, jira_base_url) }}
+  {{ cell_display(case, field) }}
 </button>
 {%- endmacro %}

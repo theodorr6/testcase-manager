@@ -22,7 +22,6 @@ COLUMNS = [
     "Team",
     "Automated",
     "Owner",
-    "Jira Key",
     "Prerequisites",
     "Description",
     "Steps",
@@ -79,9 +78,8 @@ def test_one_row_per_case_with_display_id_and_automated(
         assert row[2] == case.type.name
         assert row[3] == case.team.name
         assert row[4] == ("Yes" if case.is_automated else "No")
-        # Owner between Automated and Jira Key: the on-screen order (25c, §3).
+        # Owner after Automated: the on-screen order (25c, §3).
         assert row[5] == case.owner.username
-        assert row[6] == (case.jira_key or "")
 
 
 def test_steps_flatten_into_one_cell(
@@ -106,7 +104,7 @@ def test_steps_flatten_into_one_cell(
     )
     db_session.commit()
     row = next(row for row in _rows(authed_client)[1:] if row[0] == f"TC-{case.id}")
-    assert row[9] == "1. Open the checkout page → It loads\n2. Pay with a valid card"
+    assert row[8] == "1. Open the checkout page → It loads\n2. Pay with a valid card"
 
 
 def test_filters_apply_to_the_export(authed_client: TestClient, test_cases: list[TestCase]) -> None:
@@ -148,7 +146,7 @@ def test_action_with_newline_round_trips_the_export(
     )
     db_session.commit()
     row = next(row for row in _rows(authed_client)[1:] if row[0] == f"TC-{case.id}")
-    assert f"1. {action} → It closes" in row[9]
+    assert f"1. {action} → It closes" in row[8]
 
 
 def test_no_matches_is_header_row_only(

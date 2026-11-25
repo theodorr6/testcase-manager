@@ -25,7 +25,6 @@ class TestCase(Base):
     )
     team_id: Mapped[int] = mapped_column(ForeignKey("teams.id"), nullable=False, index=True)
     is_automated: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
-    jira_key: Mapped[str | None] = mapped_column(String(40), nullable=True)
     # SET NULL is the feature, not an implementation detail: deleting a
     # folder unfies its cases rather than deleting them (spec.md §6).
     folder_id: Mapped[int | None] = mapped_column(

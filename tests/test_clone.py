@@ -2,7 +2,7 @@
 
 Expected values come from the spec's Cloning paragraph: the copy carries the
 name (prefixed ``Copy of ``, truncated to fit str(200)), prerequisites,
-description, type, team, folder, automated flag, Jira key and steps — and
+description, type, team, folder, automated flag and steps — and
 NOT external_id, NOT attachments; its author and owner are the cloning user.
 """
 
@@ -48,7 +48,6 @@ def _source_case(db_session: Session, **overrides) -> TestCase:
         type_id=test_type.id,
         team_id=team.id,
         is_automated=True,
-        jira_key="QA-7777",
         folder_id=folder.id,
         owner_id=author.id,
         author_id=author.id,
@@ -116,7 +115,6 @@ def test_clone_copies_the_spec_fields_and_steps_in_order(
     assert clone.team_id == source.team_id
     assert clone.folder_id == source.folder_id
     assert clone.is_automated is source.is_automated
-    assert clone.jira_key == source.jira_key
     # The steps, in order: positions renumbered contiguously, content kept.
     steps = sorted(clone.steps, key=lambda step: step.position)
     assert [step.action for step in steps] == [

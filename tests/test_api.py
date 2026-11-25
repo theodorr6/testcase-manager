@@ -50,7 +50,6 @@ def _body(**overrides) -> dict[str, object]:
         "folder": "Login flow",
         "type": "Sanity",
         "is_automated": True,
-        "jira_key": "QA-1234",
         "prerequisites": "A registered active user exists.",
         "description": "Covers the happy path.",
         "steps": [
@@ -333,7 +332,6 @@ def test_get_case_returns_names_not_ids(
     assert data["folder"] == "Login flow"
     assert data["external_id"] == "tests/auth/test_login.py::test_valid_login"
     assert data["is_automated"] is True
-    assert data["jira_key"] == "QA-1234"
     assert data["steps"] == [
         {"position": 1, "action": "Open /login", "expected_result": "The login form is visible"}
     ]

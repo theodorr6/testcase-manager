@@ -1,12 +1,13 @@
 """Tests for inline cell editing (iteration 25e, spec.md §6 Inline editing, §7).
 
-Four fields are editable from the list: Type, Automated, Jira key, Owner. Team
-is deliberately absent — it is 25f (changing a team clears the folder).
+Three fields are editable from the list: Type, Automated, Owner. Team is
+deliberately absent — it is 25f (changing a team clears the folder) — and the
+Jira key went with its field (25e²): its route now 404s like any other
+unknown field, and that absence is pinned below.
 
 Expected values come from the spec: the field name is an allowlist (an
-unknown field is a 404, not a writable column), the Type and Owner pickers
-offer active rows plus the case's own deactivated one, and the Jira key is
-validated by the dialog's rule (trim, empty → null, 40 characters or fewer).
+unknown field is a 404, not a writable column), and the Type and Owner
+pickers offer active rows plus the case's own deactivated one.
 """
 
 import re
@@ -51,7 +52,7 @@ def _reloaded(db_session: Session, case_id: int) -> TestCase:
     return db_session.get(TestCase, case_id)
 
 
-# --- saving the four fields ---------------------------------------------------
+# --- saving the three fields --------------------------------------------------
 
 
 def test_type_cell_saves_and_renders(
@@ -103,20 +104,6 @@ def test_owner_cell_saves_and_renders(
     assert _reloaded(db_session, case.id).owner_id == other.id
 
 
-def test_jira_key_cell_saves_and_renders(
-    authed_client: TestClient, db_session: Session, test_cases: list[TestCase]
-) -> None:
-    case = test_cases[0]
-    csrf = _csrf_token(authed_client.get(LIST).text)
-
-    response = _post_cell(authed_client, case.id, "jira_key", "QA-9999", csrf)
-
-    assert response.status_code == 200
-    assert "QA-9999" in response.text
-    assert "data-cell-editor" not in response.text
-    assert _reloaded(db_session, case.id).jira_key == "QA-9999"
-
-
 def test_inline_save_moves_updated_by_and_updated_at(
     authed_client: TestClient, db_session: Session, test_cases: list[TestCase]
 ) -> None:
@@ -130,7 +117,7 @@ def test_inline_save_moves_updated_by_and_updated_at(
     db_session.commit()
     csrf = _csrf_token(authed_client.get(LIST).text)
 
-    response = _post_cell(authed_client, case.id, "jira_key", "QA-4242", csrf)
+    response = _post_cell(authed_client, case.id, "type_id", str(case.type_id), csrf)
 
     assert response.status_code == 200
     saved = _reloaded(db_session, case.id)
@@ -146,19 +133,20 @@ def test_fields_outside_the_allowlist_are_404_and_write_nothing(
     authed_client: TestClient, db_session: Session, test_cases: list[TestCase]
 ) -> None:
     """author_id, created_at and owner-spelled-wrong are columns, not routes:
-    the 404 is the answer, and nothing is written (25e, §1)."""
+    the 404 is the answer, and nothing is written (25e, §1). jira_key was a
+    route until 25e² removed the field; it now 404s like any other unknown
+    field, and that absence is the point."""
     case = test_cases[0]
     before = _reloaded(db_session, case.id)
     csrf = _csrf_token(authed_client.get(LIST).text)
 
-    for field in ("author_id", "created_at", "owner"):
+    for field in ("author_id", "created_at", "owner", "jira_key"):
         assert _get_cell(authed_client, case.id, field).status_code == 404
         assert _post_cell(authed_client, case.id, field, "1", csrf).status_code == 404
 
     after = _reloaded(db_session, case.id)
     assert after.author_id == before.author_id
     assert after.created_at == before.created_at
-    assert after.jira_key == before.jira_key
     assert after.owner_id == before.owner_id
 
 
@@ -166,12 +154,12 @@ def test_post_without_csrf_is_403_and_writes_nothing(
     authed_client: TestClient, db_session: Session, test_cases: list[TestCase]
 ) -> None:
     case = test_cases[0]
-    before = _reloaded(db_session, case.id).jira_key
+    before = _reloaded(db_session, case.id).type_id
 
-    response = _post_cell(authed_client, case.id, "jira_key", "QA-7777", None)
+    response = _post_cell(authed_client, case.id, "type_id", "1", None)
 
     assert response.status_code == 403
-    assert _reloaded(db_session, case.id).jira_key == before
+    assert _reloaded(db_session, case.id).type_id == before
 
 
 def test_case_outside_the_allowlist_rules_applies_before_the_case_lookup(
@@ -180,45 +168,6 @@ def test_case_outside_the_allowlist_rules_applies_before_the_case_lookup(
     """An unknown field is a 404 even for a case that does not exist: the
     route does not exist for that field, full stop."""
     assert _get_cell(authed_client, 999999, "owner").status_code == 404
-
-
-# --- the Jira key rule, shared with the dialog --------------------------------
-
-
-def test_invalid_jira_key_400s_with_the_editor_still_in_place(
-    authed_client: TestClient, db_session: Session, test_cases: list[TestCase]
-) -> None:
-    """41 characters is over the dialog's 40 (the same validator, 25e, §2):
-    the 400 comes back with the editor and the error, still in place — a 200
-    would swap in the display cell and silently discard what was typed
-    (25e, §4)."""
-    case = test_cases[0]
-    csrf = _csrf_token(authed_client.get(LIST).text)
-    too_long = "QA-" + "x" * 38
-
-    response = _post_cell(authed_client, case.id, "jira_key", too_long, csrf)
-
-    assert response.status_code == 400
-    # The editor, with the error and the typed value echoed back.
-    assert "data-cell-editor" in response.text
-    assert "40 characters" in response.text
-    assert f'value="{too_long}"' in response.text
-    # And the stored value is unchanged.
-    assert _reloaded(db_session, case.id).jira_key == "QA-1001"
-
-
-def test_clearing_the_jira_key_stores_none(
-    authed_client: TestClient, db_session: Session, test_cases: list[TestCase]
-) -> None:
-    """Empty clears it: the stored value is null, not an empty string (the
-    dialog's rule — '' means no key, and the display treats null as absent)."""
-    case = test_cases[0]
-    csrf = _csrf_token(authed_client.get(LIST).text)
-
-    response = _post_cell(authed_client, case.id, "jira_key", "", csrf)
-
-    assert response.status_code == 200
-    assert _reloaded(db_session, case.id).jira_key is None
 
 
 # --- the pickers' deactivated-row rule ----------------------------------------
@@ -283,7 +232,7 @@ def test_owner_picker_follows_the_same_rule(
 
 def test_editor_is_a_fragment(authed_client: TestClient, test_cases: list[TestCase]) -> None:
     case = test_cases[0]
-    for field in ("type_id", "is_automated", "owner_id", "jira_key"):
+    for field in ("type_id", "is_automated", "owner_id"):
         response = _get_cell(authed_client, case.id, field)
         assert response.status_code == 200
         assert "<html" not in response.text
@@ -319,30 +268,52 @@ def test_list_cells_are_buttons_that_open_the_editor(
     §3): keyboard-reachable, and it announces itself."""
     case = test_cases[0]
     html = authed_client.get(LIST).text
-    for field in ("type_id", "is_automated", "owner_id", "jira_key"):
+    for field in ("type_id", "is_automated", "owner_id"):
         assert f'hx-get="/test-cases/{case.id}/cell/{field}"' in html
     assert 'aria-label="Edit Type for TC-' in html
-    assert 'aria-label="Edit Jira key for TC-' in html
     # The row menu's button is the only other trigger in the row's last cell;
-    # the four editors are <button type="button">, per the §9 hand-cursor rule.
+    # the three editors are <button type="button">, per the §9 hand-cursor rule.
     assert "cursor-pointer" in html
+
+
+def _editor_form(html: str) -> str:
+    """The editor's <form> tag: the element the save request belongs to."""
+    match = re.search(r"<form [^>]*hx-post=[^>]*>", html)
+    assert match, "no editor form with an hx-post verb"
+    return match.group(0)
 
 
 def test_editor_saves_on_its_own_and_carries_the_original(
     authed_client: TestClient, test_cases: list[TestCase]
 ) -> None:
-    """The select saves on change, the text input on Enter or blur, and the
-    editor carries the display cell it replaced — what Escape restores
+    """The editor's form carries the save trigger, the controls stay plain
+    (they bubble their events to the form), and the editor carries the
+    display cell it replaced — what Escape and clicking away restore
     without a request (25e, §3)."""
     case = test_cases[0]
     select_html = _get_cell(authed_client, case.id, "type_id").text
-    assert 'hx-trigger="change"' in select_html
     assert "autofocus" in select_html
     assert 'name="value"' in select_html
     assert "data-cell-original" in select_html
     # The CSRF token rides the editor's own form: a save is a write.
     assert 'name="csrf_token"' in select_html
 
-    input_html = _get_cell(authed_client, case.id, "jira_key").text
-    assert 'hx-trigger="keyup.enter, blur"' in input_html
-    assert f'value="{case.jira_key}"' in input_html
+
+def test_editor_form_carries_verb_and_trigger_together(
+    authed_client: TestClient, test_cases: list[TestCase]
+) -> None:
+    """hx-post and hx-trigger must sit on the SAME element: htmx inherits
+    hx-target and hx-swap but not a request verb, so a trigger on the
+    control with the verb on the form never fires — the select's change
+    was dead wiring when it sat on the control (25e)."""
+    case = test_cases[0]
+    for field in ("type_id", "is_automated", "owner_id"):
+        html = _get_cell(authed_client, case.id, field).text
+        form = _editor_form(html)
+        assert f'hx-post="/test-cases/{case.id}/cell/{field}"' in form
+        # Every editor is a select that commits on change (25e² removed the
+        # only text input), so the form's trigger is change.
+        assert 'hx-trigger="change"' in form
+        # The trigger does not also sit on the control: one owner, one event.
+        # The editor fragment has exactly one hx-trigger — the form's.
+        assert html.count("hx-trigger=") == 1

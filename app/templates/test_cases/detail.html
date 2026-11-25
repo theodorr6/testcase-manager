@@ -35,14 +35,6 @@
   {% else %}
   {{ badge("Manual") }}
   {% endif %}
-  {% if case.jira_key %}
-  {#- Same rules as the list (spec.md §6): link when JIRA_BASE_URL is set, plain text when empty. -#}
-  {% if jira_base_url %}
-  {{ link(case.jira_key, jira_base_url.rstrip('/') ~ '/' ~ case.jira_key) }}
-  {% else %}
-  {{ case.jira_key }}
-  {% endif %}
-  {% endif %}
 </div>
 
 <div class="mt-4 max-w-2xl space-y-4">
@@ -68,7 +60,7 @@
   <h2 class="text-sm font-semibold text-slate-900 dark:text-slate-100">Steps</h2>
   {% if case.steps %}
   <div class="mt-2">
-    {% call table(["#", "Action", "Expected result"]) %}
+    {% call table([("#", ""), ("Action", ""), ("Expected result", "")]) %}
     {% for step in case.steps %}
     <tr>
       <td class="px-4 py-2">{{ step.position }}</td>
@@ -92,7 +84,7 @@
   <h2 class="text-sm font-semibold text-slate-900 dark:text-slate-100">Files</h2>
   {% if case.attachments %}
   <div class="mt-2">
-    {% call table(["Filename", "Size", "Uploaded by", "Uploaded on", ""]) %}
+    {% call table([("Filename", ""), ("Size", ""), ("Uploaded by", ""), ("Uploaded on", ""), ("", "")]) %}
     {% for attachment in case.attachments %}
     <tr>
       {#- The filename is user-supplied: Jinja escapes it, and nothing in

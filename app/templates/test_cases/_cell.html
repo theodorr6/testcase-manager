@@ -1,31 +1,36 @@
-{% from "components/forms.html" import select, text_input %}
+{% from "components/forms.html" import select %}
 {% from "test_cases/_cells.html" import cell_button %}
 {#- The inline cell's editor (25e): the swap-in replacement for the display
-    button. hx-post on the form, hx-trigger on the control: the control
-    triggers the form's request, so a select saves on change and the text
-    input saves on Enter or blur (25e, section 3). The plain method/action
-    stay because every operation is a URL that accepts a form POST
-    (spec.md §4), and the CSRF token rides the form: a save is a write. -#}
+    button. hx-post and hx-trigger sit on the FORM together: htmx inherits
+    hx-target and hx-swap but not a request verb, so a trigger on the
+    control with the verb on the form never fires. Events bubble, so the
+    control's change reaches the form. Every editor is a select — 25e²
+    removed the list's only text field along with its column — and a
+    select's change fires before focus leaves, so there is no half-typed
+    value to save or discard on click-away. If a text editor ever returns,
+    that question returns with it.
+    The plain method/action stay because every operation is a URL that
+    accepts a form POST (spec.md §4), and the CSRF token rides the form:
+    a save is a write. The control is the compact variant of the form
+    macros: a full-size control is 34px tall, the display cell it replaces
+    is 24px, and a growing row shifts the columns. -#}
 <div data-cell-editor>
   <form method="post" action="/test-cases/{{ case.id }}/cell/{{ field }}"
-        hx-post="/test-cases/{{ case.id }}/cell/{{ field }}" hx-target="closest td" hx-swap="innerHTML">
+        hx-post="/test-cases/{{ case.id }}/cell/{{ field }}" hx-target="closest td" hx-swap="innerHTML"
+        hx-trigger="change">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    {% if field == "jira_key" %}
     {#- autofocus: htmx focuses it after the swap — "focused and ready"
         (25e, section 3) without a line of script. -#}
-    {{ text_input("value", value=value, placeholder="Jira key, e.g. QA-1234", attrs={"hx-trigger": "keyup.enter, blur", "autofocus": ""}) }}
-    {% else %}
-    {{ select("value", options, selected=value, attrs={"hx-trigger": "change", "autofocus": ""}) }}
-    {% endif %}
+    {{ select("value", options, selected=value, compact=True, attrs={"autofocus": ""}) }}
   </form>
   {% if error %}
   <p class="mt-1 text-xs text-rose-600 dark:text-rose-400">{{ error }}</p>
   {% endif %}
-  {#- What Escape restores, WITHOUT a request (25e, section 3): the display
-      cell this editor replaced, inert in a <template> until base.html's
-      handler swaps it back. A request here would save or discard what was
-      typed, and either is wrong. -#}
+  {#- What Escape and clicking away restore, WITHOUT a request (25e,
+      section 3): the display cell this editor replaced, inert in a
+      <template> until base.html's handler swaps it back. A request here
+      would save or discard what was typed, and either is wrong. -#}
   <template data-cell-original>
-    {{ cell_button(case, field, jira_base_url) }}
+    {{ cell_button(case, field) }}
   </template>
 </div>

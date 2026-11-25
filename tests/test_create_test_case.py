@@ -1,8 +1,8 @@
 """Tests for creating a test case without JavaScript (iteration 5a, spec.md §6, §7).
 
 Expected values come from the spec: TC-{id} display IDs, steps renumbered
-contiguously 1-based, at least one step with a non-blank action, jira_key stored
-as None when empty, the author recorded on create.
+contiguously 1-based, at least one step with a non-blank action, and the
+author recorded on create.
 """
 
 import re
@@ -49,7 +49,6 @@ def _post_form(
         "description": "The login page is open in a browser",
         "type_id": str(types["Smoke"].id),
         "team_id": str(team.id),
-        "jira_key": "QA-3003",
         "step_action": ["Enter a wrong password", "Click Sign in"],
         "step_expected_result": ["", "An error message appears"],
     }
@@ -216,7 +215,6 @@ def test_valid_submission_creates_case_and_refreshes(
     assert case.name == "Login rejects a wrong password"
     assert case.description == "The login page is open in a browser"
     assert case.prerequisites is None
-    assert case.jira_key == "QA-3003"
     assert case.type_id == types["Smoke"].id
     assert case.team_id == team.id
 
@@ -250,14 +248,6 @@ def test_is_automated_present_stores_true(
     _submit(authed_client, db_session, is_automated="on")
     (case,) = _created(db_session)
     assert case.is_automated is True
-
-
-def test_empty_jira_key_stores_none(
-    authed_client: TestClient, db_session: Session, team: Team
-) -> None:
-    _submit(authed_client, db_session, jira_key="")
-    (case,) = _created(db_session)
-    assert case.jira_key is None
 
 
 def test_blank_expected_result_stores_none(

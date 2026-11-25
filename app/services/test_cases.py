@@ -80,7 +80,6 @@ def create(
     type_id: int,
     team_id: int,
     is_automated: bool,
-    jira_key: str | None,
     folder_id: int | None,
     steps: Sequence[tuple[str, str | None]],
     author: User,
@@ -109,7 +108,6 @@ def create(
         type_id=type_id,
         team_id=team_id,
         is_automated=is_automated,
-        jira_key=jira_key,
         folder_id=folder_id,
         external_id=external_id,
         owner_id=author.id,
@@ -165,7 +163,6 @@ def update(
     type_id: int,
     team_id: int,
     is_automated: bool,
-    jira_key: str | None,
     folder_id: int | None,
     steps: Sequence[tuple[str, str | None]],
     editor: User,
@@ -190,7 +187,6 @@ def update(
     case.type_id = type_id
     case.team_id = team_id
     case.is_automated = is_automated
-    case.jira_key = jira_key
     if team_id != case.team_id:
         # A folder belongs to one team, so a changed team means the old
         # folder is wrong. Clear it rather than match by name: simpler, and
@@ -234,8 +230,6 @@ def update_cell(
         case.is_automated = value
     elif field == "owner_id":
         case.owner_id = value
-    elif field == "jira_key":
-        case.jira_key = value
     else:
         raise ValueError(f"{field} is not an inline-editable field")
     # updated_at is the model's onupdate, as in update().

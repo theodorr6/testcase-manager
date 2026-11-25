@@ -39,7 +39,6 @@ class TestCaseIn(BaseModel):
     folder: str | None = None
     type: str
     is_automated: bool = False
-    jira_key: str | None = None
     prerequisites: str | None = None
     description: str | None = None
     # At least one: a stepless case cannot be created through the web UI, so
@@ -77,18 +76,6 @@ class TestCaseIn(BaseModel):
             return None
         value = value.strip()
         return value or None
-
-    @field_validator("jira_key")
-    @classmethod
-    def _jira_key(cls, value: str | None) -> str | None:
-        if value is None:
-            return None
-        value = value.strip()
-        if not value:
-            return None
-        if len(value) > 40:
-            raise ValueError("jira_key must be 40 characters or fewer")
-        return value
 
     @field_validator("prerequisites", "description")
     @classmethod
@@ -141,7 +128,6 @@ class TestCaseOut(BaseModel):
     team: str
     folder: str | None
     is_automated: bool
-    jira_key: str | None
     steps: list[StepOut]
     attachments: list[AttachmentOut]
 
