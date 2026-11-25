@@ -8,7 +8,7 @@
     that scrolls, and Cancel closes the dialog. form_attrs carries the
     dialog's HTMX wiring and differs per trigger: the post URL is
     /test-cases for create and /test-cases/{id} for edit. -#}
-{% from "components/buttons.html" import button %}
+{% from "components/buttons.html" import button, dialog_close %}
 {% from "components/forms.html" import checkbox, field, files_drop_zone, select, text_input, textarea %}
 
 {#- |safe: form_attrs is the route's own constant (CASE_DIALOG_FORM_ATTRS),
@@ -17,6 +17,12 @@
     staging area, no orphans to reap. HTMX sends the encoding as-is. The
     field-less urlencoded fallback (row actions, no files) still parses: a
     multipart body with no file parts behaves like the plain form. -#}
+{#- 25a: the × on the dialog's top right. It is part of THIS fragment, not
+    a static child of the <dialog>, because the dialog is the innerHTML
+    swap target — a static child would be wiped the moment the form
+    arrives. requestClose(), not close(): the unsaved-changes guard lives
+    on this dialog's cancel event (see dialog_close). -#}
+{{ dialog_close() }}
 <form method="post" action="{{ form_action }}" enctype="multipart/form-data" {{ form_attrs | safe }}>
   {#- First child on purpose: a browser's implicit submission (Enter) sends
       the first submit button in DOM order, and that must always be Save,

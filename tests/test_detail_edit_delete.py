@@ -390,6 +390,10 @@ def test_delete_confirmation_names_the_case_and_step_count(
     assert f"TC-{stepped_case.id} — {stepped_case.name}" in html
     assert "3 steps" in html
     assert "cannot be undone" in html.lower() or "can't be undone" in html.lower()
+    # 25a: the × travels with the fragment and closes through
+    # requestClose(), never close() — the guard must not be skippable.
+    assert 'aria-label="Close"' in html
+    assert ".close()" not in html
 
 
 def test_plain_get_of_the_confirmation_redirects_to_the_case(

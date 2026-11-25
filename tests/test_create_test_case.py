@@ -107,6 +107,11 @@ def test_new_with_hx_request_returns_the_form_partial(authed_client: TestClient)
     assert 'hx-post="/test-cases"' in html
     assert 'hx-target="#case-dialog"' in html
     assert 'name="csrf_token"' in html
+    # 25a: the × travels with the fragment (a static child of the swap
+    # target would be wiped), and closes through requestClose(), not
+    # close() — the guard must not be skippable.
+    assert 'aria-label="Close"' in html
+    assert ".close()" not in html
 
 
 def test_new_form_renders_three_blank_step_rows(authed_client: TestClient) -> None:
@@ -796,6 +801,13 @@ def test_base_carries_the_case_dialog(authed_client: TestClient) -> None:
     # re-snapshotting there would record unsaved work as the baseline.
     assert "if (!this.open) {" in tag
     assert "this.showModal()" in tag
+    # 25a: everything that closes the dialog — Escape, Cancel, the × — goes
+    # through requestClose(), never close(): close() bypasses the cancel
+    # guard and would discard unsaved work. The closing flag lets the
+    # re-fired cancel pass through without re-prompting.
+    assert "this.requestClose()" in tag
+    assert ".close()" not in tag
+    assert "this.dataset.closing" in tag
     # The dirty-check string is built by one named helper in base.html
     # (19-fix): the oncancel and the after-swap snapshot both call it,
     # and neither inlines its own copy — a second copy would drift and

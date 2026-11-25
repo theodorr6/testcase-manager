@@ -3,12 +3,18 @@
 {#- primary and destructive stay unpainted in dark: white on indigo-600 and
     white on rose-600 read in both modes, and the spec.md §9 table lists
     both buttons' colours as deliberately unchanged. -#}
+{#- glyph (25a): the theme toggle. ☀ and ☾ have different advance widths,
+    and a content-sized button changes width on the flip, shifting the
+    header — a fixed square box (size-8) with a centred glyph is the same
+    class of fix as the step row's Remove button (17): the box is constant,
+    only the content changes. Colours are the secondary's. -#}
 {% set styles = {
   "primary": "bg-indigo-600 text-white hover:bg-indigo-700",
   "secondary": "border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800",
   "destructive": "bg-rose-600 text-white hover:bg-rose-700",
+  "glyph": "border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800",
 }[variant] %}
-inline-flex items-center rounded-lg px-3 py-1.5 text-sm font-semibold shadow-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none {{ styles }}
+inline-flex items-center rounded-lg {{ 'size-8 justify-center' if variant == 'glyph' else 'px-3 py-1.5' }} text-sm font-semibold shadow-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none {{ styles }}
 {%- endmacro %}
 
 {#- `attrs` carries behavioural (non-styling) attributes such as HTMX's
@@ -32,4 +38,19 @@ inline-flex items-center rounded-lg px-3 py-1.5 text-sm font-semibold shadow-sm 
 
 {% macro nav_link(label, href, active=False) -%}
 <a href="{{ href }}" class="{% if active %}font-semibold text-slate-900 dark:text-slate-100{% else %}text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-slate-100{% endif %}">{{ label }}</a>
+{%- endmacro %}
+
+{#- The × on a dialog's top right (25a). It lives in the FRAGMENT, not in
+    base.html: both dialogs are innerHTML swap targets, so a static child
+    is wiped the moment its content arrives. It calls requestClose(), NOT
+    close(): #case-dialog's unsaved-changes guard listens on the dialog's
+    cancel event, which requestClose() fires and close() bypasses — a bare
+    close() would discard a half-written case without asking. On #dialog
+    there is no cancel handler, so requestClose() simply closes; one
+    pattern, one rule. An open <dialog> is the containing block for its
+    absolutely positioned descendants, so right-3 top-3 is the dialog's
+    corner, no relative wrapper needed. aria-label, not a bare glyph. -#}
+{% macro dialog_close() -%}
+<button type="button" aria-label="Close" onclick="this.closest('dialog').requestClose()"
+        class="absolute right-3 top-3 flex size-7 items-center justify-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-600 focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:text-slate-500 dark:hover:bg-slate-800 dark:hover:text-slate-300">✕</button>
 {%- endmacro %}

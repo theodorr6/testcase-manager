@@ -87,14 +87,16 @@
         shared guard (app/web/redirects.py), as the theme toggle does. -#}
     <input type="hidden" name="next" value="{{ request.url.path }}{% if request.url.query %}?{{ request.url.query }}{% endif %}">
   {%- macro select_all_header() -%}
-  <th class="w-10 px-4 py-2 text-left">
+  {#- 25a: the box is 16px and the cell is the hover target — §9's hover-row
+      token, painted for both themes. -#}
+  <th class="w-10 px-4 py-2 text-left hover:bg-slate-100 dark:hover:bg-slate-800">
     <input type="checkbox" data-select-all aria-label="Select all test cases shown">
   </th>
   {%- endmacro -%}
   {% call table(["ID", "Name", "Type", "Team", "Automated", "Jira"], select_all_header) %}
   {% for case in cases %}
   <tr>
-    <td class="px-4 py-2">
+    <td class="px-4 py-2 hover:bg-slate-100 dark:hover:bg-slate-800">
       {#- Accessible name says WHICH case: a bare checkbox in a row is
           ambiguous to everyone, not only to a screen reader. -#}
       <input type="checkbox" name="case_id" value="{{ case.id }}" aria-label="Select TC-{{ case.id }}">

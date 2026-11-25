@@ -1,10 +1,12 @@
-{%- from "components/buttons.html" import button -%}
+{%- from "components/buttons.html" import button, dialog_close -%}
 {#- The single-case delete's confirmation contents (iteration 24b): the
     dialog fragment for base.html's #dialog. Its page template is gone
     (iteration 24b) — a plain visit to the URL redirects to the case, and a
     fallback that renders an unstyled fragment is worse than no fallback
     (DECISIONS.md 2026-11-11). The case and its steps are named: one case
-    is being destroyed, and the reader should see which. -#}
+    is being destroyed, and the reader should see which. The × (25a) travels
+    with the fragment — nothing static survives a swap. -#}
+{{ dialog_close() }}
 <h2 class="font-semibold text-slate-900 dark:text-slate-100">Delete this test case?</h2>
 <p class="mt-2 text-sm text-slate-700 dark:text-slate-200">
   <strong>TC-{{ case.id }} — {{ case.name }}</strong> ({{ case.steps | length }} steps)

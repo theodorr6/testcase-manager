@@ -1,4 +1,4 @@
-{%- from "components/buttons.html" import button -%}
+{%- from "components/buttons.html" import button, dialog_close -%}
 {%- from "components/feedback.html" import alert -%}
 {#- The bulk delete's confirmation contents (iteration 24b): the dialog
     fragment for base.html's #dialog, the folder fragments' shape. There is
@@ -6,7 +6,9 @@
     browser gets the 303 to the list, as /test-cases/new and /edit do.
     message is the empty-selection notice (24b, section 3): it opens the
     dialog and says why nothing was deleted, rather than swapping a full
-    page in or doing nothing at all. -#}
+    page in or doing nothing at all. The × (25a) travels with the fragment
+    — nothing static survives a swap; it covers both states of this one. -#}
+{{ dialog_close() }}
 {% if message %}
 <h2 class="font-semibold text-slate-900 dark:text-slate-100">Delete test cases</h2>
 <div class="mt-3">{{ alert(message, variant="info") }}</div>

@@ -1,6 +1,8 @@
-{%- from "components/buttons.html" import button -%}
+{%- from "components/buttons.html" import button, dialog_close -%}
 {#- The delete confirmation's contents (16, spec.md §7). Same fragment
-    discipline as _new.html. -#}
+    discipline as _new.html. The × (25a) travels with the fragment —
+    nothing static survives a swap. -#}
+{{ dialog_close() }}
 <h2 class="font-semibold text-slate-900 dark:text-slate-100">Delete this folder?</h2>
 {#- "Moved", not "deleted" — that is what ON DELETE SET NULL does, and the
     count is the entire reason the confirmation exists (11a §4, 16 §5). -#}

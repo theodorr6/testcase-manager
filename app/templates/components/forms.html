@@ -30,7 +30,9 @@ block w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm tex
 
 {#- Used standalone, never inside field(): it emits its own <label>, and nested labels are invalid HTML. -#}
 {% macro checkbox(name, label, checked=False) -%}
-<label class="inline-flex items-center gap-2 text-sm text-slate-700 dark:text-slate-200">
+{#- 25a: the label is the click target (clicking it toggles the box), so it
+    carries the hover — text-slate-900 → dark:text-slate-100, the §9 pair. -#}
+<label class="inline-flex items-center gap-2 text-sm text-slate-700 hover:text-slate-900 dark:text-slate-200 dark:hover:text-slate-100">
   <input type="checkbox" name="{{ name }}" id="{{ name }}" {% if checked %}checked {% endif %}class="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-2 focus:ring-indigo-500 focus:outline-none dark:border-slate-600 dark:text-indigo-400">
   {{ label }}
 </label>
@@ -45,7 +47,10 @@ block w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm tex
     the box's focus-within ring as its visible focus ring. [data-chosen-files]
     is the (optional) list base.html fills with the chosen names. -#}
 {% macro files_drop_zone(name, id) -%}
-<div class="relative rounded-lg border border-dashed border-slate-300 p-3 focus-within:ring-2 focus-within:ring-indigo-500 focus-within:outline-none dark:border-slate-600">
+{#- 25a: the box is the click target (it opens the picker), so it carries
+    the hover — the §9 hover-row token, painted for both themes. The
+    invisible input covers the box, and :hover fires on the parent. -#}
+<div class="relative rounded-lg border border-dashed border-slate-300 p-3 hover:bg-slate-100 focus-within:ring-2 focus-within:ring-indigo-500 focus-within:outline-none dark:border-slate-600 dark:hover:bg-slate-800">
   <label for="{{ id }}" class="text-xs text-slate-500 dark:text-slate-400">Drop files here, or click to choose. Up to 10 files, 10 MB each.</label>
   <ul data-chosen-files class="mt-1 list-inside list-disc text-xs text-slate-500 dark:text-slate-400"></ul>
   <input type="file" name="{{ name }}" id="{{ id }}" multiple class="absolute inset-0 size-full cursor-pointer opacity-0">

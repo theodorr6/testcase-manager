@@ -46,8 +46,10 @@ def _aside(html: str) -> str:
 
 def _aside_rows(aside_html: str) -> list[tuple[str, str]]:
     """The sidebar's (label, count) pairs, in order."""
+    # 25a: the label sits in a flex wrapper beside the folder rows' icon,
+    # so the count span follows a closing </span> of the wrapper too.
     return re.findall(
-        r"<span>([^<]+)</span>\s*<span class=\"text-xs[^\"]*\">(\d+)</span>",
+        r"<span>([^<]+)</span>\s*</span>\s*<span class=\"text-xs[^\"]*\">(\d+)</span>",
         aside_html,
     )
 

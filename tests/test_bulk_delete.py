@@ -342,6 +342,10 @@ def test_step1_returns_a_dialog_fragment_for_htmx(
     for case in test_cases:
         assert f'name="case_id" value="{case.id}"' in html
     _csrf(html)  # the confirm form must carry the token
+    # 25a: the × travels with the fragment and closes through
+    # requestClose(), never close() — the guard must not be skippable.
+    assert 'aria-label="Close"' in html
+    assert ".close()" not in html
 
 
 def test_step2_answers_refresh_with_flash(

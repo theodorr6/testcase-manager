@@ -1,10 +1,12 @@
-{%- from "components/buttons.html" import button -%}
+{%- from "components/buttons.html" import button, dialog_close -%}
 {#- The attachment delete's confirmation contents (iteration 24b): the
     dialog fragment for base.html's #dialog. Its page template is gone
     (iteration 24b) — a plain visit to the URL redirects to the detail, and
     a fallback that renders an unstyled fragment is worse than no fallback
     (DECISIONS.md 2026-11-11). The filename and the warning are what the
-    one deliberate click is about (20b, section 2). -#}
+    one deliberate click is about (20b, section 2). The × (25a) travels
+    with the fragment — nothing static survives a swap. -#}
+{{ dialog_close() }}
 <h2 class="font-semibold text-slate-900 dark:text-slate-100">Delete this file?</h2>
 <p class="mt-2 text-sm text-slate-700 dark:text-slate-200">
   <strong>{{ attachment.original_filename }}</strong>

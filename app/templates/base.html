@@ -107,7 +107,12 @@
                 The route validates the value: //evil.example is a
                 protocol-relative URL (23a, section 3). -#}
             <input type="hidden" name="next" value="{{ request.url.path }}{% if request.url.query %}?{{ request.url.query }}{% endif %}">
-            {{ button("☀" if theme == "dark" else "☾", variant="secondary", type="submit", attrs={"aria-label": theme_label}) }}
+            {#- variant="glyph" (25a): a fixed square box with the glyph
+                centred — ☀ and ☾ have different advance widths, and a
+                content-sized button changed width on the flip, shifting
+                the header. The button is now the same size in both
+                states; the aria-label still says which way it goes. -#}
+            {{ button("☀" if theme == "dark" else "☾", variant="glyph", type="submit", attrs={"aria-label": theme_label}) }}
           </form>
           <form method="post" action="/logout" class="flex items-center gap-2">
             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
@@ -191,19 +196,25 @@
         from the <script> in head — differs from it. That rule is correct
         for create too — an untouched create form equals its own snapshot —
         so it replaces the heuristic, not sits beside it.
-        preventDefault keeps the dialog open; the explicit close() follows
-        the confirmed yes. -#}
+        preventDefault keeps the dialog open; the confirmed yes sets a
+        closing flag and calls requestClose() — requestClose() re-fires
+        cancel, and the flag is what lets that second pass through without
+        re-prompting. Everything that closes this dialog — Escape, Cancel,
+        the × (25a) — goes through requestClose(), never close(): close()
+        would bypass this handler and discard unsaved work. -#}
     <dialog id="case-dialog"
             class="m-auto max-h-[90vh] max-w-3xl rounded-lg p-6 shadow-sm"
-            oncancel="const f = this.querySelector('form'); if (f && caseFormState(f) !== this.dataset.formSnapshot) { event.preventDefault(); if (confirm('You have unsaved changes that will be lost. Close anyway?')) this.close(); }"
+            oncancel="if (this.dataset.closing) return; const f = this.querySelector('form'); if (f && caseFormState(f) !== this.dataset.formSnapshot) { event.preventDefault(); if (confirm('You have unsaved changes that will be lost. Close anyway?')) { this.dataset.closing = '1'; this.requestClose(); } }"
             {#- The snapshot is taken here, and ONLY here, behind the same
                  !this.open guard as showModal(): the 400 re-render swaps a
                  new form into an already-open dialog, and re-snapshotting
                  there would record the user's unsaved work as the baseline
                  — Escape would then close the dialog without asking. The
                  guard looks like a redundant condition; it is not
-                 (iteration 19, section 3). -#}
-            hx-on::after-swap="if (!this.open) { const f = this.querySelector('form'); if (f) this.dataset.formSnapshot = caseFormState(f); this.showModal(); }"
+                 (iteration 19, section 3). dataset.closing is cleared on
+                 the SAME open: a confirmed close that left it set would
+                 make the next dirty close skip the prompt. -#}
+            hx-on::after-swap="if (!this.open) { const f = this.querySelector('form'); if (f) this.dataset.formSnapshot = caseFormState(f); delete this.dataset.closing; this.showModal(); }"
             hx-on::before-swap="if (event.detail.xhr.status === 400) { event.detail.shouldSwap = true; event.detail.isError = false; }"></dialog>
   </body>
 </html>
