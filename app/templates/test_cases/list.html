@@ -123,14 +123,23 @@
       it there. The last, empty header is the row menu's column (25d): it has
       no label — a ⋮ is the whole affordance, and the button's aria-label
       names it.
-      Fixed widths (25e²): opening an editor must not reflow the row, so the
-      table is table-fixed — each column is set, and Name ("") absorbs the
-      remainder, truncating via its cell's title-bearing wrapper below. Under
-      table-fixed the header row alone sets the widths; the body tds carry
-      none. The set widths are checked against the longest dev values:
-      type "Regression", team "Intellectus" (11), username "teotest1" (8) —
-      the values fit their column's content box, not the padded td. -#}
-  {% call table([("ID", "w-20"), ("Name", ""), ("Type", "w-36"), ("Team", "w-32"), ("Automated", "w-32"), ("Owner", "w-32"), ("", "w-14")], select_all_header) %}
+      Fixed widths (25e²; trimmed in 26): opening an editor must not
+      reflow the row, so the table is table-fixed — each column is set,
+      and Name ("") absorbs the remainder, truncating via its cell's
+      title-bearing wrapper below. Under table-fixed the header row alone
+      sets the widths; the body tds carry none. 26: each editable column
+      was measured against the longest OPTION its cell menu can show in
+      the dev database, rendered in the cell's own face — the Type and
+      Automated badges at text-xs semibold plus the badge's px-2, Team
+      and Owner plain text-sm — plus the trigger's px-1, and held
+      against the column's CONTENT box (the class width minus the td's
+      px-4, 32px): "Regression" 90px, "Foundations" 92px and the
+      "Automated" badge 92px all need w-32 (content 96; w-28's 80 would
+      not hold any of them), Owner "teotest1" at 65px takes w-28 (w-24's
+      64 is one pixel short). These cells wrap rather than truncate, so
+      an under-sized column grows the row — the fit is measured, not
+      guessed. -#}
+  {% call table([("ID", "w-20"), ("Name", ""), ("Type", "w-32"), ("Team", "w-32"), ("Automated", "w-32"), ("Owner", "w-28"), ("", "w-14")], select_all_header) %}
   {% for case in cases %}
   <tr>
     <td class="px-4 py-2">
