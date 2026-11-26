@@ -1,5 +1,13 @@
-{% from "test_cases/_cells.html" import cell_button %}
-{#- The answer to a cell save (25e): "the cell, displayed" — the list's own
-    macro, so the display the swap lands on and the row already show the same
-    thing. A fragment: page=False at the route (iteration 22). -#}
-{{ cell_button(case, field) }}
+{% from "test_cases/_cells.html" import cell, cell_menu_options %}
+{#- The answer to a cell save (spec.md §7, 25e⁴): the cell's WRAPPER —
+    the list's own macro, so the display the swap lands on and the row
+    already show the same thing — with its menu now empty: the outerHTML
+    swap replaces cell and menu in one htmx-performed swap, the menu closes
+    and the new trigger is rebound by htmx itself. A fragment: page=False
+    (iteration 22).
+    A 400 answers the same wrapper, with the error in the menu body above
+    the options: the options are server-rendered, so only a hand-built
+    request can fail validation — and the status is part of the API, the
+    way the dialogs' 400s are. The cell itself is untouched; the error is
+    there when the menu next opens. -#}
+{{ cell(case, field, cell_menu_options(case, field, value, options, csrf_token, error) if error else "") }}

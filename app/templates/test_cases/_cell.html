@@ -1,36 +1,7 @@
-{% from "components/forms.html" import select %}
-{% from "test_cases/_cells.html" import cell_button %}
-{#- The inline cell's editor (25e): the swap-in replacement for the display
-    button. hx-post and hx-trigger sit on the FORM together: htmx inherits
-    hx-target and hx-swap but not a request verb, so a trigger on the
-    control with the verb on the form never fires. Events bubble, so the
-    control's change reaches the form. Every editor is a select — 25e²
-    removed the list's only text field along with its column — and a
-    select's change fires before focus leaves, so there is no half-typed
-    value to save or discard on click-away. If a text editor ever returns,
-    that question returns with it.
-    The plain method/action stay because every operation is a URL that
-    accepts a form POST (spec.md §4), and the CSRF token rides the form:
-    a save is a write. The control is the compact variant of the form
-    macros: a full-size control is 34px tall, the display cell it replaces
-    is 24px, and a growing row shifts the columns. -#}
-<div data-cell-editor>
-  <form method="post" action="/test-cases/{{ case.id }}/cell/{{ field }}"
-        hx-post="/test-cases/{{ case.id }}/cell/{{ field }}" hx-target="closest td" hx-swap="innerHTML"
-        hx-trigger="change">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    {#- autofocus: htmx focuses it after the swap — "focused and ready"
-        (25e, section 3) without a line of script. -#}
-    {{ select("value", options, selected=value, compact=True, attrs={"autofocus": ""}) }}
-  </form>
-  {% if error %}
-  <p class="mt-1 text-xs text-rose-600 dark:text-rose-400">{{ error }}</p>
-  {% endif %}
-  {#- What Escape and clicking away restore, WITHOUT a request (25e,
-      section 3): the display cell this editor replaced, inert in a
-      <template> until base.html's handler swaps it back. A request here
-      would save or discard what was typed, and either is wrong. -#}
-  <template data-cell-original>
-    {{ cell_button(case, field) }}
-  </template>
-</div>
+{% from "test_cases/_cells.html" import cell_menu_options %}
+{#- The cell menu's options (spec.md §7, 25e⁴): the fragment the trigger's
+    hx-get lands in the popover's body on the first open — the BODY only,
+    never the wrapper: the trigger that fetched it and the popover that
+    holds it must survive the swap. A fragment: page=False at the route,
+    so it must not pop the flash (iteration 22). -#}
+{{ cell_menu_options(case, field, value, options, csrf_token, error) }}

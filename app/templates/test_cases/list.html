@@ -4,7 +4,7 @@
 {% from "components/forms.html" import select, text_input %}
 {% from "components/sidebar.html" import sidebar %}
 {% from "components/tables.html" import table, empty_state %}
-{% from "test_cases/_cells.html" import cell_button %}
+{% from "test_cases/_cells.html" import cell %}
 
 {% block title %}Test cases — Test Case Manager{% endblock %}
 
@@ -97,13 +97,13 @@
       browser gets anything out of them (it gets the 303 to the list). -#}
   <form method="post" action="/test-cases/bulk-delete" id="bulk-delete-form"
         hx-post="/test-cases/bulk-delete" hx-target="#dialog" hx-swap="innerHTML"
-        {#- The inline cell's 400 must swap in place (25e, section 4: the
-            editor comes back with the error, still in place). htmx does not
-            swap non-2xx by default; this opts in for the swap. It lives here,
-            not on the row, because htmx fires before-swap on the swap TARGET
-            (the row's <td>) and it bubbles — every editable td sits inside
-            this form, and the form's own #dialog swap is not in this bubble
-            path. -#}
+        {#- The cell save's 400 must swap in place (25e⁴, section 3): the
+            wrapper comes back with the error in its menu body. htmx does
+            not swap non-2xx by default; this opts in for the swap. It lives
+            here, not on the cell, because htmx fires before-swap on the
+            swap TARGET (the cell's wrapper) and it bubbles — every editable
+            cell sits inside this form, and the form's own #dialog swap is
+            not in this bubble path. -#}
         hx-on::before-swap="if (event.detail.xhr.status === 400) { event.detail.shouldSwap = true; event.detail.isError = false; }">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     {#- Where Cancel and the post-delete redirect return: this list, filter
@@ -129,8 +129,7 @@
       table-fixed the header row alone sets the widths; the body tds carry
       none. The set widths are checked against the longest dev values:
       type "Regression", team "Intellectus" (11), username "teotest1" (8) —
-      the selects (compact, px-2) fit their column's content box, not the
-      padded td. -#}
+      the values fit their column's content box, not the padded td. -#}
   {% call table([("ID", "w-20"), ("Name", ""), ("Type", "w-36"), ("Team", "w-32"), ("Automated", "w-32"), ("Owner", "w-32"), ("", "w-14")], select_all_header) %}
   {% for case in cases %}
   <tr>
@@ -145,14 +144,17 @@
         and the full name stays reachable via title. truncate needs a block
         box to ellipsize, hence the wrapper around the link. -#}
     <td class="px-4 py-2"><span class="block truncate" title="{{ case.name }}">{{ link(case.name, "/test-cases/" ~ case.id) }}</span></td>
-    {#- The inline-editable cells (25e): each is a <button> that swaps in its
-        editor — one macro for all three, so the display and the routes' answers
-        are the same markup. Team is NOT one of them: it is 25f, because
-        changing a team clears the folder (services/test_cases.py's update). -#}
-    <td class="px-4 py-2">{{ cell_button(case, "type_id") }}</td>
+    {#- The inline-editable cells (25e; the menu shape is 25e⁴): each is the
+        wrapper the cell macro renders — the display button that opens its
+        menu, and the popover the menu's options fetch into — one macro for
+        all three, so the display and the routes' answers are the same
+        markup. Team is NOT one of them: it joins later, because changing a
+        team clears the folder (services/test_cases.py's update) and can
+        move the row out of the current filter. -#}
+    <td class="px-4 py-2">{{ cell(case, "type_id") }}</td>
     <td class="px-4 py-2">{{ case.team.name }}</td>
-    <td class="px-4 py-2">{{ cell_button(case, "is_automated") }}</td>
-    <td class="px-4 py-2">{{ cell_button(case, "owner_id") }}</td>
+    <td class="px-4 py-2">{{ cell(case, "is_automated") }}</td>
+    <td class="px-4 py-2">{{ cell(case, "owner_id") }}</td>
     {#- The row menu (25d, section 1), the sidebar's ⋮ menu construction
         (15b): native popover, CSS anchor positioning, no JavaScript. Each
         row has its OWN anchor name and popover id, keyed on the case id —

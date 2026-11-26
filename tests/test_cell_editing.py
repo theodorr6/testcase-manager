@@ -1,13 +1,21 @@
-"""Tests for inline cell editing (iteration 25e, spec.md §6 Inline editing, §7).
+"""Tests for inline cell editing (iteration 25e; the menu shape is 25e⁴,
+spec.md §6 Inline editing, §7).
 
-Three fields are editable from the list: Type, Automated, Owner. Team is
-deliberately absent — it is 25f (changing a team clears the folder) — and the
-Jira key went with its field (25e²): its route now 404s like any other
-unknown field, and that absence is pinned below.
+Three fields are editable from the list: Type, Automated, Owner. Team joins
+later — it clears the folder and can move the row out of the current filter
+(spec.md §6) — and the Jira key went with its field (25e²): its route now
+404s like any other unknown field, and that absence is pinned below.
+
+The cell is NEVER a form control (spec.md §6): it stays the badge or text it
+is, and clicking opens a menu of options anchored beneath it. Choosing one
+posts through the same routes 25e built — the allowlist, the validation and
+the service are unchanged — and the answer replaces the cell's wrapper, so
+the menu closes and the new cell is rebound in one htmx-performed swap.
 
 Expected values come from the spec: the field name is an allowlist (an
-unknown field is a 404, not a writable column), and the Type and Owner
-pickers offer active rows plus the case's own deactivated one.
+unknown field is a 404, not a writable column), the menus offer active rows
+plus the case's own deactivated one, and the current value is marked with a
+check.
 """
 
 import re
@@ -24,6 +32,7 @@ from app.services.users import create_user
 from tests.conftest import TEST_PASSWORD
 
 LIST = "/test-cases"
+FIELDS = ("type_id", "is_automated", "owner_id")
 
 
 def _csrf_token(html: str) -> str:
@@ -52,6 +61,13 @@ def _reloaded(db_session: Session, case_id: int) -> TestCase:
     return db_session.get(TestCase, case_id)
 
 
+def _menu_option_label(html: str, label: str) -> str:
+    """The menu row for an option, whether or not it is the checked one."""
+    match = re.search(rf">((?:✓ )?{re.escape(label)})</button>", html)
+    assert match, f"no menu row for {label!r}"
+    return match.group(1)
+
+
 # --- saving the three fields --------------------------------------------------
 
 
@@ -65,12 +81,12 @@ def test_type_cell_saves_and_renders(
     response = _post_cell(authed_client, case.id, "type_id", str(smoke.id), csrf)
 
     assert response.status_code == 200
-    # The answer is the cell, DISPLAYED: the new badge, the display button's
-    # hx-get back on it, and no editor left in place.
+    # The answer is the cell's wrapper: the NEW badge on the trigger, the
+    # trigger's popover wiring back on it, and no option left in the menu.
     # The badge renders its label on its own line; match whitespace-flexible.
     assert re.search(rf">\s*{smoke.name}\s*</span>", response.text)
-    assert f'hx-get="/test-cases/{case.id}/cell/type_id"' in response.text
-    assert "data-cell-editor" not in response.text
+    assert f'popovertarget="cell-menu-{case.id}-type_id"' in response.text
+    assert "<form" not in response.text
     assert _reloaded(db_session, case.id).type_id == smoke.id
 
 
@@ -85,7 +101,7 @@ def test_automated_cell_saves_and_renders(
 
     assert response.status_code == 200
     assert re.search(r">\s*Manual\s*</span>", response.text)
-    assert "data-cell-editor" not in response.text
+    assert "<form" not in response.text
     assert _reloaded(db_session, case.id).is_automated is False
 
 
@@ -100,7 +116,7 @@ def test_owner_cell_saves_and_renders(
 
     assert response.status_code == 200
     assert other.username in response.text
-    assert "data-cell-editor" not in response.text
+    assert "<form" not in response.text
     assert _reloaded(db_session, case.id).owner_id == other.id
 
 
@@ -170,14 +186,14 @@ def test_case_outside_the_allowlist_rules_applies_before_the_case_lookup(
     assert _get_cell(authed_client, 999999, "owner").status_code == 404
 
 
-# --- the pickers' deactivated-row rule ----------------------------------------
+# --- the menus' deactivated-row rule -------------------------------------------
 
 
-def test_type_picker_contains_deactivated_current_type(
+def test_type_menu_contains_deactivated_current_type(
     authed_client: TestClient, db_session: Session, test_cases: list[TestCase]
 ) -> None:
     """The rule the forms already use: a case never loses its type because
-    someone retired one — the picker keeps the case's own inactive row."""
+    someone retired one — the menu keeps the case's own inactive row."""
     case = test_cases[0]
     current = _reloaded(db_session, case.id).type
     current.is_active = False
@@ -185,13 +201,14 @@ def test_type_picker_contains_deactivated_current_type(
 
     html = _get_cell(authed_client, case.id, "type_id").text
 
-    assert f">{current.name} (inactive)</option>" in html
+    # The check may prefix it: it is the current value.
+    assert f"{current.name} (inactive)</button>" in html
     # The active types are still offered.
-    assert ">Smoke</option>" in html
-    assert ">Sanity</option>" in html
+    assert ">Smoke</button>" in html
+    assert ">Sanity</button>" in html
 
 
-def test_type_picker_excludes_a_deactivated_type_the_case_does_not_have(
+def test_type_menu_excludes_a_deactivated_type_the_case_does_not_have(
     authed_client: TestClient, db_session: Session, test_cases: list[TestCase]
 ) -> None:
     case = test_cases[0]
@@ -202,10 +219,10 @@ def test_type_picker_excludes_a_deactivated_type_the_case_does_not_have(
 
     html = _get_cell(authed_client, case.id, "type_id").text
 
-    assert ">Smoke" not in html
+    assert "Smoke" not in html
 
 
-def test_owner_picker_follows_the_same_rule(
+def test_owner_menu_follows_the_same_rule(
     authed_client: TestClient, db_session: Session, test_cases: list[TestCase]
 ) -> None:
     """Same rule as Type (spec.md §6): active users, plus the current owner
@@ -221,25 +238,54 @@ def test_owner_picker_follows_the_same_rule(
 
     html = _get_cell(authed_client, case.id, "owner_id").text
 
-    assert f">{departed.username} (inactive)</option>" in html
-    assert f">{stranger.username}" not in html
+    # The check may prefix it: it is the current owner.
+    assert f"{departed.username} (inactive)</button>" in html
+    assert f"{stranger.username}" not in html
     # The signer-in is offered, and in the admin list's order (username).
-    assert ">qa_lead</option>" in html
+    assert ">qa_lead</button>" in html
+
+
+def test_the_current_value_is_marked_with_a_check(
+    authed_client: TestClient, db_session: Session, test_cases: list[TestCase]
+) -> None:
+    """The menu must be readable at a glance (spec.md §6): a check against
+    the current value, and exactly one — a second check says two values are
+    saved, and none says the case holds a value the menu does not offer."""
+    case = test_cases[0]
+    reloaded = _reloaded(db_session, case.id)
+    expected = {
+        "type_id": reloaded.type.name,
+        "is_automated": "Automated" if reloaded.is_automated else "Manual",
+        "owner_id": reloaded.owner.username,
+    }
+    all_labels = {
+        "type_id": [_type(db_session, n).name for n in ("Sanity", "Smoke", "Regression")],
+        "is_automated": ["Automated", "Manual"],
+        "owner_id": [u.username for u in db_session.scalars(select(User)) if u.is_active],
+    }
+    if reloaded.owner.username not in all_labels["owner_id"]:
+        all_labels["owner_id"].append(reloaded.owner.username)
+    for field in FIELDS:
+        html = _get_cell(authed_client, case.id, field).text
+        checked = [
+            label for label in all_labels[field] if _menu_option_label(html, label).startswith("✓")
+        ]
+        assert checked == [expected[field]], f"{field}: the check is not on the current value"
 
 
 # --- the fragments -------------------------------------------------------------
 
 
-def test_editor_is_a_fragment(authed_client: TestClient, test_cases: list[TestCase]) -> None:
+def test_menu_is_a_fragment(authed_client: TestClient, test_cases: list[TestCase]) -> None:
     case = test_cases[0]
-    for field in ("type_id", "is_automated", "owner_id"):
+    for field in FIELDS:
         response = _get_cell(authed_client, case.id, field)
         assert response.status_code == 200
         assert "<html" not in response.text
         assert "<nav" not in response.text
 
 
-def test_editor_render_does_not_consume_the_flash(
+def test_menu_render_does_not_consume_the_flash(
     authed_client: TestClient, db_session: Session, test_cases: list[TestCase]
 ) -> None:
     """page=False (iteration 22): a fragment fetched between the write and
@@ -250,70 +296,136 @@ def test_editor_render_does_not_consume_the_flash(
     clone = authed_client.post(f"/test-cases/{case.id}/clone", data={"csrf_token": csrf})
     assert clone.status_code == 303
 
-    editor = _get_cell(authed_client, case.id, "type_id")
-    assert editor.status_code == 200
-    assert "data-toast" not in editor.text
+    menu = _get_cell(authed_client, case.id, "type_id")
+    assert menu.status_code == 200
+    assert "data-toast" not in menu.text
 
     html = authed_client.get(LIST).text
     assert "data-toast" in html
 
 
-# --- the list and the editor wiring ---------------------------------------------
+# --- the list and the menu wiring ----------------------------------------------
 
 
-def test_list_cells_are_buttons_that_open_the_editor(
+def test_list_cells_are_the_buttons_that_open_their_menus(
     authed_client: TestClient, test_cases: list[TestCase]
 ) -> None:
-    """The display cell is a <button>, not a div with a click handler (25e,
-    §3): keyboard-reachable, and it announces itself."""
+    """The cell is the <button> it always was — content-sized, keyboard-
+    reachable, announcing itself — now with a popovertarget instead of an
+    hx-swap (spec.md §6: never a form control, so content-sized again: no
+    w-full on the trigger, the cell's own small hover, not the column's)."""
     case = test_cases[0]
     html = authed_client.get(LIST).text
-    for field in ("type_id", "is_automated", "owner_id"):
-        assert f'hx-get="/test-cases/{case.id}/cell/{field}"' in html
-    assert 'aria-label="Edit Type for TC-' in html
-    # The row menu's button is the only other trigger in the row's last cell;
-    # the three editors are <button type="button">, per the §9 hand-cursor rule.
-    assert "cursor-pointer" in html
+    for field in FIELDS:
+        trigger = re.search(
+            rf'<button [^>]*popovertarget="cell-menu-{case.id}-{field}"[^>]*>', html
+        )
+        assert trigger, f"no trigger button for {field}"
+        tag = trigger.group(0)
+        # The menu opens on the same click that fetches its options, and the
+        # options land in this trigger's own popover body.
+        assert f'hx-get="/test-cases/{case.id}/cell/{field}"' in tag
+        assert 'hx-trigger="click once"' in tag
+        assert f'hx-target="next #cell-menu-{case.id}-{field}"' in tag
+        assert 'hx-post' not in tag, "the display cell must never carry a save verb"
+        # Content-sized: the w-full that pinned the old swap-in geometry is
+        # gone from the trigger with the geometry.
+        classes = set(re.search(r'class="([^"]+)"', tag).group(1).split())
+        assert "w-full" not in classes
+    assert 'aria-label="Change Type for TC-' in html
 
 
-def _editor_form(html: str) -> str:
-    """The editor's <form> tag: the element the save request belongs to."""
-    match = re.search(r"<form [^>]*hx-post=[^>]*>", html)
-    assert match, "no editor form with an hx-post verb"
-    return match.group(0)
-
-
-def test_editor_saves_on_its_own_and_carries_the_original(
+def test_cell_menu_anchor_names_and_popover_ids_are_unique(
     authed_client: TestClient, test_cases: list[TestCase]
 ) -> None:
-    """The editor's form carries the save trigger, the controls stay plain
-    (they bubble their events to the form), and the editor carries the
-    display cell it replaced — what Escape and clicking away restore
-    without a request (25e, §3)."""
-    case = test_cases[0]
-    select_html = _get_cell(authed_client, case.id, "type_id").text
-    assert "autofocus" in select_html
-    assert 'name="value"' in select_html
-    assert "data-cell-original" in select_html
-    # The CSRF token rides the editor's own form: a save is a write.
-    assert 'name="csrf_token"' in select_html
+    """15b's rule, where it bites hardest: a page of rows × three fields is
+    where a shared anchor name shows up loudly — every menu would anchor to
+    whichever button the browser resolves first."""
+    html = authed_client.get(LIST).text
+    anchors = re.findall(r"anchor-name:\s*(--[A-Za-z][\w-]*)", html)
+    assert len(anchors) == len(set(anchors)), "an anchor name is shared"
+    # Each cell's anchor is its own popover id namespaced, as in the sidebar.
+    cell_ids = re.findall(r'id="(cell-menu-\d+-[a-z_]+)" popover', html)
+    expected = {f"cell-menu-{case.id}-{field}" for case in test_cases for field in FIELDS}
+    assert set(cell_ids) == expected
+    cell_anchors = [anchor for anchor in anchors if anchor.startswith("--cell-menu-")]
+    assert sorted(cell_anchors) == sorted(f"--{menu_id}" for menu_id in cell_ids)
+    # Each popover anchors to itself, not to a neighbour's button.
+    for case in test_cases:
+        for field in FIELDS:
+            assert (
+                f'style="position-anchor: --cell-menu-{case.id}-{field};"' in html
+            )
+            popover = re.search(
+                rf'<div id="cell-menu-{case.id}-{field}" popover[^>]*>', html
+            )
+            assert popover, f"no popover for {case.id}/{field}"
+            classes = set(re.search(r'class="([^"]+)"', popover.group(0)).group(1).split())
+            # The menu opens rightward, left-aligned to the cell (span-right).
+            # flip-inline mirrors it back leftward when there is no room at the
+            # right edge — the Owner column is the case on a narrow window —
+            # while flip-block alone only handles running off the bottom.
+            assert "[position-area:bottom_span-right]" in classes
+            assert "[position-try-fallbacks:flip-block,flip-inline]" in classes
 
 
-def test_editor_form_carries_verb_and_trigger_together(
+def test_menu_options_are_forms_that_save_to_the_wrapper(
     authed_client: TestClient, test_cases: list[TestCase]
 ) -> None:
-    """hx-post and hx-trigger must sit on the SAME element: htmx inherits
-    hx-target and hx-swap but not a request verb, so a trigger on the
-    control with the verb on the form never fires — the select's change
-    was dead wiring when it sat on the control (25e)."""
+    """Each option is a form (25e⁴, section 3): the value in a hidden
+    input, the CSRF token on the form — a save is a write, and a link would
+    403 — posting to the field's route and targeting the WRAPPER with
+    outerHTML, so the answer replaces the cell and its menu together. The
+    plain method/action stay because every operation is a URL that accepts a
+    form POST (spec.md §4)."""
     case = test_cases[0]
-    for field in ("type_id", "is_automated", "owner_id"):
+    for field in FIELDS:
         html = _get_cell(authed_client, case.id, field).text
-        form = _editor_form(html)
-        assert f'hx-post="/test-cases/{case.id}/cell/{field}"' in form
-        # Every editor is a select that commits on change (25e² removed the
-        # only text input), so the form's trigger is change.
-        assert 'hx-trigger="change"' in form
-        # The trigger does not also sit on the control: one owner, one event.
-        # The editor fragment has exactly one hx-trigger — the form's.
-        assert html.count("hx-trigger=") == 1
+        forms = re.findall(r"<form [^>]*>.*?</form>", html, re.S)
+        assert forms, f"no option forms for {field}"
+        for form in forms:
+            assert f'action="/test-cases/{case.id}/cell/{field}"' in form
+            assert f'hx-post="/test-cases/{case.id}/cell/{field}"' in form
+            assert 'hx-target="closest [data-cell-wrapper]"' in form
+            assert 'hx-swap="outerHTML"' in form
+            assert 'name="value"' in form
+            assert 'name="csrf_token"' in form
+
+
+# --- the answer to a save ------------------------------------------------------
+
+
+def test_save_answers_with_the_wrapper_carrying_the_new_value(
+    authed_client: TestClient, db_session: Session, test_cases: list[TestCase]
+) -> None:
+    """The swap's server half: the POST answers with the cell's WRAPPER —
+    the list's own macro, the NEW value on it, no option forms left in the
+    menu — and it is the SAME markup the list row renders in that cell, so
+    the two sides of the swap cannot drift. htmx performs the swap and
+    rebinds the trigger itself: the client half no longer exists."""
+    case = test_cases[0]
+    current = _reloaded(db_session, case.id).type_id
+    for name in ("Smoke", "Sanity", "Regression"):
+        target = _type(db_session, name)
+        if target.id != current:
+            break
+    csrf = _csrf_token(authed_client.get(LIST).text)
+
+    response = _post_cell(authed_client, case.id, "type_id", str(target.id), csrf)
+
+    assert response.status_code == 200
+    # The wrapper: the trigger that reopens the menu, the new value on it,
+    # an (empty) menu, and no forms.
+    assert f'popovertarget="cell-menu-{case.id}-type_id"' in response.text
+    assert re.search(rf">\s*{target.name}\s*</span>", response.text)
+    assert "<form" not in response.text
+
+    # And it is the SAME markup the list renders in that cell.
+    list_html = authed_client.get(LIST).text
+    cells = [
+        td
+        for td in re.findall(r"<td[^>]*>.*?</td>", list_html, re.S)
+        if f'popovertarget="cell-menu-{case.id}-type_id"' in td
+    ]
+    assert len(cells) == 1, "the type cell is not in the list"
+    assert re.sub(r"</?td[^>]*>", "", cells[0]).strip() == response.text.strip()

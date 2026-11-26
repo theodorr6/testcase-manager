@@ -1,26 +1,17 @@
 {#- Form control macros. Controls carry id="{{ name }}" so field() can label them. -#}
-{% macro _control_classes(compact=False) -%}
+{#- The compact variant the inline cell's editor used (25e) is gone with
+    the editor (25e⁴): the cell never becomes a control, and it was the
+    variant's only caller. -#}
+{% macro _control_classes() -%}
 {#- ring-indigo-500 stays unpainted (23a, section 4): a focus ring that
     moves with the theme is a focus ring you have to re-learn. -#}
-{%- if compact -%}
-{#- The inline cell's editor (25e): the full-size control (w-full, px-3
-    py-1.5, rounded-lg) is 34px tall and the display cell it replaces is
-    24px, so a cell opening grew the row and shifted the columns. Compact
-    fits that 24px — 20px of text-sm plus py-0 plus the 2px border is 22 —
-    with no w-full, tighter px-2 and rounded-md. -#}
-{%- set sizing = "block w-auto rounded-md px-2 py-0" -%}
-{%- else -%}
-{%- set sizing = "block w-full rounded-lg px-3 py-1.5" -%}
-{%- endif -%}
-{{ sizing }} border border-slate-300 bg-white text-sm text-slate-700 focus:ring-2 focus:ring-indigo-500 focus:outline-none dark:border-slate-600 dark:bg-slate-900 dark:text-slate-200
+block w-full rounded-lg px-3 py-1.5 border border-slate-300 bg-white text-sm text-slate-700 focus:ring-2 focus:ring-indigo-500 focus:outline-none dark:border-slate-600 dark:bg-slate-900 dark:text-slate-200
 {%- endmacro %}
 
 {#- attrs carries behavioural (non-styling) attributes such as hx-trigger
-    and autofocus, the same pattern as the select and textarea macros.
-    compact: the inline cell editor's smaller control (25e) — a separate
-    parameter, not a second copy of the class string. -#}
-{% macro text_input(name, value="", type="text", placeholder="", required=False, compact=False, attrs={}) -%}
-<input type="{{ type }}" name="{{ name }}" id="{{ name }}" value="{{ value }}" placeholder="{{ placeholder }}" {% if required %}required {% endif %}{% for key, val in attrs.items() %} {{ key }}="{{ val }}"{% endfor %} class="{{ _control_classes(compact) }}">
+    and autofocus, the same pattern as the select and textarea macros. -#}
+{% macro text_input(name, value="", type="text", placeholder="", required=False, attrs={}) -%}
+<input type="{{ type }}" name="{{ name }}" id="{{ name }}" value="{{ value }}" placeholder="{{ placeholder }}" {% if required %}required {% endif %}{% for key, val in attrs.items() %} {{ key }}="{{ val }}"{% endfor %} class="{{ _control_classes() }}">
 {%- endmacro %}
 
 {#- attrs carries behavioural (non-styling) attributes such as aria-label,
@@ -28,14 +19,13 @@
     browser's default grip also drags the width, which can push a field out
     of its grid column (iteration 17). -#}
 {% macro textarea(name, value="", rows=4, placeholder="", attrs={}) -%}
-<textarea name="{{ name }}" id="{{ name }}" rows="{{ rows }}" placeholder="{{ placeholder }}"{% for key, val in attrs.items() %} {{ key }}="{{ val }}"{% endfor %} class="{{ _control_classes() }} resize-y">{{ value }}</textarea>
+<textarea name="{{ name }}" id="{{ name }}" rows="{{ rows }}" placeholder="{{ placeholder }}"{% for key, value in attrs.items() %} {{ key }}="{{ value }}"{% endfor %} class="{{ _control_classes() }} resize-y">{{ value }}</textarea>
 {%- endmacro %}
 
 {#- attrs carries behavioural (non-styling) attributes such as hx-get, the
-    same pattern as the button macro (iteration 5b); styling stays here.
-    compact: as on text_input — the inline cell editor's smaller control. -#}
-{% macro select(name, options, selected=None, compact=False, attrs={}) -%}
-<select name="{{ name }}" id="{{ name }}"{% for key, value in attrs.items() %} {{ key }}="{{ value }}"{% endfor %} class="{{ _control_classes(compact) }}">
+    same pattern as the button macro (iteration 5b); styling stays here. -#}
+{% macro select(name, options, selected=None, attrs={}) -%}
+<select name="{{ name }}" id="{{ name }}"{% for key, value in attrs.items() %} {{ key }}="{{ value }}"{% endfor %} class="{{ _control_classes() }}">
   {% for value, label in options %}
   {#- Compare as strings: query params and form posts arrive as str, and an un-coerced int id would never match, silently leaving nothing selected. -#}
   <option value="{{ value }}" {% if selected is not none and value|string == selected|string %}selected{% endif %}>{{ label }}</option>

@@ -1,11 +1,18 @@
-{#- The inline-editable cells (25e). One display macro and one button macro,
-    so the list's rows and the cell routes' answers render the SAME markup:
-    the POST answers with "the cell, displayed", the GET's <template> carries
-    the display the editor replaces, and a second copy of this markup in any
-    template would drift from the list. The editable fields and their labels
-    (spec.md §6, Inline editing): Team is deliberately absent — it is
-    25f, because changing a team clears the folder. Every field is a select:
-    the list's one text editor was removed with its field in 25e². -#}
+{#- The inline-editable cells (25e; the menu shape is 25e⁴). spec.md §6:
+    the cell is NEVER a form control — it stays the text or badge it is, and
+    clicking opens a menu of options anchored beneath it. The swap approach
+    (a picker swapped into the cell) was tried and abandoned: a control is a
+    different size from the text it replaces, so the row moved, and every
+    correction for that cost something else. With it went the machinery the
+    swap required — the <template> of the original, the Escape and
+    click-away handlers, the in-flight-save guard, the manual rebinds.
+    A menu dismisses itself: the popover owns Escape and outside-click.
+    One macro for the wrapper and one for the menu's options, so the list's
+    rows and the cell routes' answers render the SAME markup: a second copy
+    of this markup in any template would drift from the list. The editable
+    fields (spec.md §6, Inline editing): Team joins them later, with a
+    reason — changing a team clears the case's folder and can move the row
+    out of the current filter. -#}
 {% from "components/badges.html" import badge %}
 
 {% set cell_labels = {
@@ -24,17 +31,81 @@
 {%- endif -%}
 {%- endmacro %}
 
-{% macro cell_button(case, field) -%}
-{#- The display cell (25e, section 3): a <button>, not a div with a click
-    handler — it must be reachable by keyboard (click OR Enter opens the
-    editor) and it announces itself. The hover colour is §9's for exactly
-    this: an editable cell is a control, and the rule §9 excludes is form
-    inputs, which this is not until it is clicked. cursor-pointer, as every
-    button carries it (25a²). -#}
-<button type="button"
-        aria-label="Edit {{ cell_labels[field] }} for TC-{{ case.id }}"
-        hx-get="/test-cases/{{ case.id }}/cell/{{ field }}" hx-target="closest td" hx-swap="innerHTML"
-        class="inline-flex max-w-full cursor-pointer items-center gap-1 rounded-md px-1 py-0.5 -mx-1 text-left text-sm hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:hover:bg-slate-800">
-  {{ cell_display(case, field) }}
-</button>
+{#- options and csrf_token are ARGUMENTS, not globals: a macro only sees
+    globals of the module it is defined in, never the caller's render
+    context — called from _cell.html with the globals missing, it rendered
+    an empty menu. -#}
+{% macro cell_menu_options(case, field, value, options, csrf_token, error=None) -%}
+{#- The menu's body (spec.md §7: "the cell menu's options"): one form per
+    option. The value rides a hidden input and the CSRF token the form — a
+    save is a write, and a link would be a 403. The plain method/action
+    stay because every operation is a URL that accepts a form POST
+    (spec.md §4). Each form targets the WRAPPER with outerHTML (25e⁴,
+    section 3): the answer replaces the cell and its menu together, so the
+    menu closes and the new cell is rebound in one swap htmx performs
+    itself — nothing is inserted by hand. The check marks the
+    current value (spec.md §6: a check, not a different colour alone);
+    error is the 400's, shown above the options when the menu next opens. -#}
+{%- if error -%}
+<p class="px-3 py-1.5 text-xs text-rose-600 dark:text-rose-400">{{ error }}</p>
+{%- endif -%}
+{#- Compare as strings: the value the route sends is the saved value as a
+    str, and an un-coerced int option would never match, silently leaving
+    nothing checked. -#}
+{%- for option_value, option_label in options %}
+<form method="post" action="/test-cases/{{ case.id }}/cell/{{ field }}"
+      hx-post="/test-cases/{{ case.id }}/cell/{{ field }}"
+      hx-target="closest [data-cell-wrapper]" hx-swap="outerHTML">
+  <input type="hidden" name="value" value="{{ option_value }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <button type="submit"
+          class="block w-full cursor-pointer rounded-md px-3 py-1.5 text-left text-sm text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800">{{ "✓ " if option_value|string == value else "" }}{{ option_label }}</button>
+</form>
+{%- endfor -%}
+{%- endmacro %}
+
+{% macro cell(case, field, menu_body="") -%}
+{#- The wrapper is the swap unit (25e⁴, section 3): the trigger and its
+    popover in one element, and the save's answer replaces the wrapper
+    (hx-swap="outerHTML") — cell and menu go together, in one swap htmx
+    performs itself.
+    The trigger keeps the cell's OWN shape (spec.md §6): content-sized, its
+    own small hover, never stretched to the column. The table-fixed widths
+    from 25e² stay — they were worth having for their own sake — but with no
+    control in the cell they are no longer load-bearing for this.
+    hx-trigger="click once": the options are fetched LAZILY, on the first
+    open, into this trigger's own popover — the list has no pagination and
+    spec.md §2 puts the ceiling around a thousand cases, so three menus per
+    row rendered up front is a few thousand popovers in the document for no
+    benefit. Alongside popovertarget, the same click that fetches also
+    opens. A unique anchor name and popover id per case × field (15b's
+    rule): a page of rows × three fields is where a shared name shows up
+    loudly. -#}
+<div data-cell-wrapper>
+  <button type="button"
+          popovertarget="cell-menu-{{ case.id }}-{{ field }}"
+          style="anchor-name: --cell-menu-{{ case.id }}-{{ field }};"
+          aria-label="Change {{ cell_labels[field] }} for TC-{{ case.id }}"
+          hx-get="/test-cases/{{ case.id }}/cell/{{ field }}" hx-trigger="click once" hx-target="next #cell-menu-{{ case.id }}-{{ field }}"
+          class="inline-flex cursor-pointer items-center gap-1 rounded-md px-1 py-0.5 text-left text-sm hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:hover:bg-slate-800">
+    {{ cell_display(case, field) }}
+  </button>
+  {#- The menu (15b's construction, as the row's ⋮): native popover, CSS
+      anchor positioning, no JavaScript — the browser owns opening, Escape,
+      outside-click dismissal and focus. position-area hangs it beneath the
+      cell, span-right so it is left-aligned to the cell and opens
+      rightward. flip-block catches the last rows near the viewport bottom;
+      flip-inline mirrors the menu back leftward when it has no room at the
+      right edge — the Owner column, the last editable one before the ⋮, is
+      close enough to the table's right edge that on a narrow window it
+      would otherwise run off the viewport, and flip-block alone does not
+      handle that. components/sidebar.html's ⋮ deliberately keeps bottom
+      span-left: its trigger sits at the right edge of a narrow sidebar,
+      where opening leftward is correct. Do not "make them consistent". -#}
+  <div id="cell-menu-{{ case.id }}-{{ field }}" popover
+       style="position-anchor: --cell-menu-{{ case.id }}-{{ field }};"
+       class="absolute mt-1 min-w-36 rounded-lg border border-slate-200 bg-white p-1 shadow-sm dark:border-slate-700 dark:bg-slate-900 [position-area:bottom_span-right] [position-try-fallbacks:flip-block,flip-inline]">
+    {{ menu_body }}
+  </div>
+</div>
 {%- endmacro %}

@@ -1252,9 +1252,20 @@ async def update_test_case(
 # small save path because each validates differently (25e, section 2).
 CELL_FIELDS = ("type_id", "is_automated", "owner_id")
 
-# The Automated cell's rows: two options, kept a select on purpose so all four
-# cells behave identically — one interaction to learn (25e, section 2).
+# The Automated cell's rows: two options, kept two like the other menus on
+# purpose — one interaction to learn (25e, section 2).
 AUTOMATED_CELL_OPTIONS = [("false", "Manual"), ("true", "Automated")]
+
+
+def _cell_value(case: TestCase, field: str) -> str:
+    """The case's current value for a cell, as a string: the menu marks the
+    current option by comparing against it, and the comparison is by str —
+    an un-coerced int id would never match."""
+    if field == "is_automated":
+        return "true" if case.is_automated else "false"
+    if field == "type_id":
+        return str(case.type_id)
+    return str(case.owner_id)
 
 
 def _allow_if_current(db: Session, model: type, raw: str, current_id: int):
@@ -1335,20 +1346,18 @@ async def cell_editor(
     db: Session = Depends(get_db),
     user: User = Depends(require_login),
 ) -> HTMLResponse:
-    """The editor for one cell (spec.md §7, 25e) — a fragment that swaps into
-    the row's <td>: page=False, so it must not pop the flash (iteration 22)."""
+    """The cell menu's options (spec.md §7, 25e⁴) — the fragment the trigger
+    fetches into the popover's body on the first open (lazily: the list has
+    no pagination and §2 caps it around a thousand cases, so three menus per
+    row up front is a few thousand popovers for nothing). The cell is never
+    a form control (spec.md §6), so there is no editor to swap in. Fragment:
+    page=False, so it must not pop the flash (iteration 22)."""
     if field not in CELL_FIELDS:
         # The route does not exist for this field: a 404, not a 400 (25e, §1).
         raise HTTPException(status_code=404, detail="Not found")
     case = _require_case(db, case_id)
-    # The select's current value, as a string: the macro compares by str, and
-    # the editor must open with what is saved selected.
-    if field == "is_automated":
-        value = "true" if case.is_automated else "false"
-    elif field == "type_id":
-        value = str(case.type_id)
-    else:
-        value = str(case.owner_id)
+    # The menu's current value, as a string: the check compares by str.
+    value = _cell_value(case, field)
     return render(
         request, "test_cases/_cell.html", _cell_context(db, case, field, value, None),
         user=user, page=False,
@@ -1364,11 +1373,16 @@ async def save_cell(
     user: User = Depends(require_login),
     _csrf: None = Depends(require_csrf),
 ) -> HTMLResponse:
-    """Save one field (spec.md §7, 25e) and answer with the cell, displayed.
+    """Save one field (spec.md §7, 25e) and answer with the cell's wrapper
+    (25e⁴): the display the row shows, plus the menu now empty. The option's
+    form swaps the wrapper (outerHTML), so this one response closes the menu
+    and rebinds the new trigger in the same htmx-performed swap.
 
-    A validation failure answers the EDITOR again, with the error visible,
-    still in place, at 400 — the shape the dialogs use. It must not swap in
-    the display cell, which would silently discard what was typed (25e, §4).
+    A validation failure answers the SAME wrapper at 400, with the error in
+    the menu body: the options are server-rendered, so only a hand-built
+    request can fail validation, and the status is part of the API, the way
+    the dialogs' 400s are. The cell is untouched by the swap — nothing is
+    discarded.
     """
     if field not in CELL_FIELDS:
         raise HTTPException(status_code=404, detail="Not found")
@@ -1378,14 +1392,16 @@ async def save_cell(
     value, error = _validated_cell_value(db, case, field, raw)
     if error is not None:
         return render(
-            request, "test_cases/_cell.html", _cell_context(db, case, field, raw, error),
+            request,
+            "test_cases/_cell_display.html",
+            _cell_context(db, case, field, raw, error) | {"value": _cell_value(case, field)},
             user=user, status_code=400, page=False,
         )
     # The write goes through the service, with the editor recorded exactly as a
     # dialog save's (25e, section 4): the route owns no write of its own.
     update_cell(db, case, field=field, value=value, editor=user)
-    # "The cell, displayed": the same macro the list row renders, so the two
-    # sides of the swap cannot drift.
+    # The same macro the list row renders, so the two sides of the swap cannot
+    # drift.
     return render(
         request,
         "test_cases/_cell_display.html",

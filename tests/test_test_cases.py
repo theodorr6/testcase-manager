@@ -92,10 +92,10 @@ def test_list_shows_the_owner_in_the_owner_column(
     # The header carries the column name.
     assert ">Owner</th>" in html
     # And the username sits in the owner cell exactly once: on the row of the
-    # case it owns, and nowhere else. The cell is the inline editor's display
+    # case it owns, and nowhere else. The cell is the menu trigger's display
     # button since 25e, so the pin follows the button, not a plain td.
     owner_cells = re.findall(
-        r'aria-label="Edit Owner for TC-\d+"[^>]*>\s*owner_two\s*</button>', html
+        r'aria-label="Change Owner for TC-\d+"[^>]*>\s*owner_two\s*</button>', html
     )
     assert len(owner_cells) == 1
 
@@ -111,11 +111,11 @@ def test_deactivated_owner_still_renders(
     case.owner_id = departed.id
     departed.is_active = False
     db_session.commit()
-    # The cell is the inline editor's display button since 25e: the pin
+    # The cell is the menu trigger's display button since 25e: the pin
     # follows the button, not a plain td (25c's original assertion).
     html = authed_client.get(LIST).text
     assert len(
-        re.findall(r'aria-label="Edit Owner for TC-\d+"[^>]*>\s*departed\s*</button>', html)
+        re.findall(r'aria-label="Change Owner for TC-\d+"[^>]*>\s*departed\s*</button>', html)
     ) == 1
     detail = authed_client.get(f"/test-cases/{case.id}").text
     assert "Owned by departed" in detail
