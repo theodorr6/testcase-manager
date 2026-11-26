@@ -46,13 +46,14 @@
       the test would quietly break the first time
       another row kind is added. The weight is folded into the existing
       conditional, so it appears once: the active branch already carries
-      font-medium, so an active team does NOT read heavier than an inactive
+      font-semibold, so an active team does NOT read heavier than an inactive
       one — it stays marked by bg-indigo-50 and text-indigo-700, the same
-      way an active folder is. font-semibold is reserved for headings
-      (spec.md §9); there is no distinction to force, and breaking §9 would
-      not buy one. -#}
+      way an active folder is. The emphasis is font-semibold (600), never the
+      withdrawn 500 weight: spec.md §9 forbids it app-wide because it
+      resolves down to Regular on a system stack that ships no 500 face
+      (28); semibold is no longer reserved for headings. -#}
   <a href="{{ href }}"
-     class="flex items-center justify-between rounded-md py-1.5 {{ 'pl-6' if indent else 'pl-2' }} pr-7 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 {{ 'bg-indigo-50 font-medium text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300' if active else (('font-medium ' if bold else '') ~ ('text-slate-400 hover:bg-slate-100 dark:text-slate-500 dark:hover:bg-slate-800' if muted else 'text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800')) }}">
+     class="flex items-center justify-between rounded-md py-1.5 {{ 'pl-6' if indent else 'pl-2' }} pr-7 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 {{ 'bg-indigo-50 font-semibold text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300' if active else (('font-semibold ' if bold else '') ~ ('text-slate-400 hover:bg-slate-100 dark:text-slate-500 dark:hover:bg-slate-800' if muted else 'text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800')) }}">
     {#- The label wrapper keeps icon and label as ONE flex child: a bare
         icon span between the label and the count would be a third child,
         and justify-between would distribute the three instead of pinning

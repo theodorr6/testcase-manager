@@ -27,7 +27,7 @@
   <div class="pointer-events-auto flex items-center gap-3 rounded-lg border border-slate-200 bg-white px-4 py-2 shadow-sm dark:border-slate-700 dark:bg-slate-900">
     <span class="text-slate-900 dark:text-slate-100">{{ text }}</span>
     {%- if href %}
-    <a href="{{ href }}" class="font-medium text-indigo-600 hover:underline dark:text-indigo-400">{{ label or "View" }}</a>
+    <a href="{{ href }}" class="font-semibold text-indigo-600 hover:underline dark:text-indigo-400">{{ label or "View" }}</a>
     {%- endif %}
     {#- Bare button, so its own cursor-pointer: the v4 preflight reason lives
         on the button macro (25a², spec.md §9). -#}
