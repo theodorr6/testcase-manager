@@ -8,14 +8,24 @@
     the page; the popover is now anchored to its button with CSS anchor
     positioning (15b). -#}
 
-{#- The folder row's icon (25a): marks what is a folder — folders only, not
-    teams, not All test cases, not Unfiled. aria-hidden: the row already has
-    its name as text, and an icon that announces itself reads as a
-    duplicate. No fill of its own: currentColor makes it follow the row's
-    state colour (plain, muted, active) in both themes, so it needs no
-    colour token of its own. -#}
-{% macro folder_icon() -%}
+{#- The row icons (25a, split in 27): every row reserves the 16px slot, so
+    the icons exist only to tell the two levels apart by WEIGHT — teams are
+    solid, folders are the SAME path outlined — and the left padding, not
+    the icon, carries the indent. The two rows with no icon (All test
+    cases, Unfiled) are the two rows that are not folders at all. Same
+    path, same h-4 w-4 box, so the two sit on identical centres and the
+    only difference is weight. aria-hidden: the row already has its name
+    as text, and an icon that announces itself reads as a duplicate. No
+    colour of either: currentColor makes an icon follow its row through
+    the plain, muted and active states in both themes — a text-slate-400
+    would freeze it against an active row's text-indigo-700 — so it needs
+    no colour token of its own. -#}
+{% macro team_icon() -%}
 <svg aria-hidden="true" class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor"><path d="M2 5a2 2 0 0 1 2-2h3.6a1 1 0 0 1 .7.3l1.1 1.2a1 1 0 0 0 .7.3H16a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5Z"/></svg>
+{%- endmacro %}
+
+{% macro folder_icon() -%}
+<svg aria-hidden="true" class="h-4 w-4" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M2 5a2 2 0 0 1 2-2h3.6a1 1 0 0 1 .7.3l1.1 1.2a1 1 0 0 0 .7.3H16a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5Z"/></svg>
 {%- endmacro %}
 
 {% macro _item(href, label, count, active=False, muted=False, indent=False, icon=none, menu_id=None, menu_aria=None, menu_items=none, bold=False) -%}
@@ -30,8 +40,10 @@
   {#- THE ROW WEIGHT IS EXPLICIT, NOT INFERRED: bold=True comes from
       team_item only, because "teams above folders" is a statement about
       ROW KIND, and inferring it from icon/indent would be true only by
-      coincidence — a team is currently the only row passing neither, but
-      so is All test cases, and the test would quietly break the first time
+      coincidence — since 27 a team carries the solid folder icon and All
+      test cases carries neither, so "has an icon and is not indented"
+      happens to identify teams only by the luck of today's row kinds, and
+      the test would quietly break the first time
       another row kind is added. The weight is folded into the existing
       conditional, so it appears once: the active branch already carries
       font-medium, so an active team does NOT read heavier than an inactive
@@ -40,18 +52,22 @@
       (spec.md §9); there is no distinction to force, and breaking §9 would
       not buy one. -#}
   <a href="{{ href }}"
-     class="flex items-center justify-between rounded-md py-1.5 {{ 'pl-2' if icon is not none else ('pl-7' if indent else 'pl-3') }} pr-7 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 {{ 'bg-indigo-50 font-medium text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300' if active else (('font-medium ' if bold else '') ~ ('text-slate-400 hover:bg-slate-100 dark:text-slate-500 dark:hover:bg-slate-800' if muted else 'text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800')) }}">
+     class="flex items-center justify-between rounded-md py-1.5 {{ 'pl-6' if indent else 'pl-2' }} pr-7 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 {{ 'bg-indigo-50 font-medium text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300' if active else (('font-medium ' if bold else '') ~ ('text-slate-400 hover:bg-slate-100 dark:text-slate-500 dark:hover:bg-slate-800' if muted else 'text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800')) }}">
     {#- The label wrapper keeps icon and label as ONE flex child: a bare
         icon span between the label and the count would be a third child,
         and justify-between would distribute the three instead of pinning
-        the count at the right edge (11b's alignment). 25a: the icon lives
-        INSIDE the existing indent, not on top of it — pl-2 (8px) + w-4
-        (16px) + mr-1 (4px) = 28px, exactly pl-7, so the label starts where
-        it always did and a long name wraps at the same right edge. -#}
+        the count at the right edge (11b's alignment). 27: the slot renders
+        on EVERY row — 16px of icon plus the 4px gap, 20px in all — and
+        the left padding alone decides the level: pl-2 (8px) + 20px = 28px
+        for All and teams, pl-6 (24px) + 20px = 44px for folders and
+        Unfiled. The 16px step between a team label and its folders' labels
+        is the step the sidebar had before (12px → 28px), only shifted: the
+        team label moved 12px → 28px with its new icon, and Unfiled moved
+        with the folders it sits among. The icon is inside the slot only
+        when there is one — the empty slot is what keeps the level
+        alignment for the two rows without an icon. -#}
     <span class="flex items-center">
-      {% if icon is not none %}
-      <span class="mr-1 flex w-4 shrink-0 items-center">{{ icon() }}</span>
-      {% endif %}
+      <span class="mr-1 flex w-4 shrink-0 items-center">{% if icon is not none %}{{ icon() }}{% endif %}</span>
       <span>{{ label }}</span>
     </span>
     <span class="text-xs {{ 'text-indigo-600 dark:text-indigo-400' if active else 'text-slate-400 dark:text-slate-500' }}">{{ count }}</span>
@@ -124,6 +140,7 @@
     active=active,
     muted=not team.is_active,
     bold=True,
+    icon=team_icon,
     menu_id="team-menu-" ~ team.id,
     menu_aria="Team actions: " ~ team.name,
     menu_items=menu_items,

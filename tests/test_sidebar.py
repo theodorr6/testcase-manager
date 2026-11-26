@@ -581,6 +581,74 @@ def test_anchor_names_are_unique_across_teams_and_folders(
     assert sorted(f"--{m}" for m in menu_ids) == sorted(anchors)
 
 
+# --- folder icons (iteration 27) --------------------------------------------------
+
+
+def _row(aside_html: str, href: str) -> str:
+    """The sidebar anchor for one exact href (its & renders escaped)."""
+    match = re.search(
+        rf'<a href="{re.escape(html_escape.escape(href))}"[^>]*>.*?</a>',
+        aside_html,
+        re.S,
+    )
+    assert match, f"no sidebar link {href}"
+    return match.group(0)
+
+
+def test_team_rows_are_solid_and_folder_rows_outlined(
+    authed_client: TestClient, db_session: Session, test_cases: list[TestCase]
+) -> None:
+    # The two levels are told apart by icon weight as well as by indent:
+    # teams carry the solid folder, folders the same path outlined.
+    payments = db_session.scalars(select(Team).where(Team.name == "Payments")).one()
+    login_flow = _folder(db_session, payments, "Login flow")
+    aside = _aside(authed_client.get(LIST).text)
+    team_row = _row(aside, f"/test-cases?team_id={payments.id}")
+    assert 'fill="currentColor"' in team_row
+    assert 'stroke="currentColor"' not in team_row
+    folder_row = _row(aside, f"/test-cases?team_id={payments.id}&folder_id={login_flow.id}")
+    assert 'stroke="currentColor"' in folder_row
+    # The outline is the same path drawn, not a lighter fill: no fill at all.
+    assert 'fill="none"' in folder_row
+    assert 'fill="currentColor"' not in folder_row
+
+
+def test_all_and_unfiled_rows_reserve_the_slot_without_an_icon(
+    authed_client: TestClient, db_session: Session, test_cases: list[TestCase]
+) -> None:
+    # Every label starts at the same x for its level, so the two rows that
+    # are not folders at all still render the 16px slot — empty.
+    payments = db_session.scalars(select(Team).where(Team.name == "Payments")).one()
+    aside = _aside(authed_client.get(LIST).text)  # the fixture leaves two Payments cases unfiled
+    for href in ("/test-cases", f"/test-cases?team_id={payments.id}&folder_id=none"):
+        row = _row(aside, href)
+        assert 'class="mr-1 flex w-4 shrink-0 items-center"' in row
+        assert "<svg" not in row
+
+
+def test_left_padding_marks_the_level_not_the_icon(
+    authed_client: TestClient, db_session: Session, test_cases: list[TestCase]
+) -> None:
+    # The slot renders on every row, so the left padding alone decides the
+    # level: pl-2 for All and teams, pl-6 for folders and Unfiled. The
+    # old icon-conditional paddings are gone from every row.
+    payments = db_session.scalars(select(Team).where(Team.name == "Payments")).one()
+    login_flow = _folder(db_session, payments, "Login flow")
+    aside = _aside(authed_client.get(LIST).text)
+    assert re.search(r"\bpl-2\b", _row(aside, "/test-cases"))
+    assert re.search(r"\bpl-2\b", _row(aside, f"/test-cases?team_id={payments.id}"))
+    assert re.search(
+        r"\bpl-6\b",
+        _row(aside, f"/test-cases?team_id={payments.id}&folder_id={login_flow.id}"),
+    )
+    assert re.search(
+        r"\bpl-6\b", _row(aside, f"/test-cases?team_id={payments.id}&folder_id=none")
+    )
+    for anchor in re.findall(r'<a href="/test-cases[^"]*"[^>]*>', aside):
+        assert not re.search(r"\bpl-3\b", anchor)
+        assert not re.search(r"\bpl-7\b", anchor)
+
+
 def test_every_sidebar_row_reserves_the_button_column(
     authed_client: TestClient, db_session: Session, test_cases: list[TestCase]
 ) -> None:
