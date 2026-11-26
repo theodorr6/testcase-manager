@@ -144,15 +144,16 @@
         and the full name stays reachable via title. truncate needs a block
         box to ellipsize, hence the wrapper around the link. -#}
     <td class="px-4 py-2"><span class="block truncate" title="{{ case.name }}">{{ link(case.name, "/test-cases/" ~ case.id) }}</span></td>
-    {#- The inline-editable cells (25e; the menu shape is 25e⁴): each is the
-        wrapper the cell macro renders — the display button that opens its
-        menu, and the popover the menu's options fetch into — one macro for
-        all three, so the display and the routes' answers are the same
-        markup. Team is NOT one of them: it joins later, because changing a
-        team clears the folder (services/test_cases.py's update) and can
-        move the row out of the current filter. -#}
+    {#- The inline-editable cells (25e; the menu shape is 25e⁴; Team is
+        25f): each is the wrapper the cell macro renders — the display
+        button that opens its menu, and the popover the menu's options
+        fetch into — one macro for all four, so the display and the
+        routes' answers are the same markup. Team is the one whose save
+        answers HX-Refresh instead of swapping its cell: changing it clears
+        the folder and moves the sidebar's counts, so more of the page
+        changed than the cell did (25f, section 2). -#}
     <td class="px-4 py-2">{{ cell(case, "type_id") }}</td>
-    <td class="px-4 py-2">{{ case.team.name }}</td>
+    <td class="px-4 py-2">{{ cell(case, "team_id") }}</td>
     <td class="px-4 py-2">{{ cell(case, "is_automated") }}</td>
     <td class="px-4 py-2">{{ cell(case, "owner_id") }}</td>
     {#- The row menu (25d, section 1), the sidebar's ⋮ menu construction

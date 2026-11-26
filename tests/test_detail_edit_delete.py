@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.models.folder import Folder
 from app.models.team import Team
 from app.models.test_case import TestCase, TestStep
 from app.models.test_case_type import TestCaseType
@@ -242,6 +243,35 @@ def test_valid_update_changes_fields(
     db_session.expire_all()
     assert stepped_case.name == "Renamed at the keyboard"
     assert stepped_case.team_id == teams["Payments"].id
+
+
+def test_update_clears_the_folder_when_the_team_moves(
+    authed_client: TestClient, db_session: Session, stepped_case: TestCase
+) -> None:
+    """25f: the rule the inline team cell and the dialog share. The dialog
+    may post a folder that belongs to the NEW team — it passes the
+    "belongs to the team" check — and the team still moved, so the folder is
+    wrong either way. The condition must compare against the team the case
+    STILL HAS: the assignment-order bug this pins made it dead, and the
+    folder would have survived the team change."""
+    teams = {t.name: t for t in db_session.scalars(select(Team)).all()}
+    target = teams["Payments"]
+    assert stepped_case.team_id != target.id
+    folder = Folder(name="New-team folder", team_id=target.id)
+    db_session.add(folder)
+    db_session.flush()
+    db_session.commit()
+
+    _update(
+        authed_client,
+        stepped_case,
+        team_id=str(target.id),
+        folder_id=str(folder.id),
+    )
+
+    db_session.expire_all()
+    assert stepped_case.team_id == target.id
+    assert stepped_case.folder_id is None
 
 
 def test_update_sets_updated_by_and_keeps_author_and_owner(

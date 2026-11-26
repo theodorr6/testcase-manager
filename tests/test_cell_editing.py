@@ -1,10 +1,12 @@
-"""Tests for inline cell editing (iteration 25e; the menu shape is 25e⁴,
-spec.md §6 Inline editing, §7).
+"""Tests for inline cell editing (iteration 25e; the menu shape is 25e⁴;
+Team is 25f — spec.md §6 Inline editing, §7).
 
-Three fields are editable from the list: Type, Automated, Owner. Team joins
-later — it clears the folder and can move the row out of the current filter
-(spec.md §6) — and the Jira key went with its field (25e²): its route now
-404s like any other unknown field, and that absence is pinned below.
+Four fields are editable from the list: Type, Team, Automated, Owner. Team is
+the one with consequences (spec.md §6): it clears the case's folder, the
+sidebar's counts move, and a filtered row can leave the list — so a team
+change answers HX-Refresh while the other three keep swapping their cell.
+The Jira key went with its field (25e²): its route now 404s like any other
+unknown field, and that absence is pinned below.
 
 The cell is NEVER a form control (spec.md §6): it stays the badge or text it
 is, and clicking opens a menu of options anchored beneath it. Choosing one
@@ -25,6 +27,8 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.models.folder import Folder
+from app.models.team import Team
 from app.models.test_case import TestCase
 from app.models.test_case_type import TestCaseType
 from app.models.user import User
@@ -32,7 +36,12 @@ from app.services.users import create_user
 from tests.conftest import TEST_PASSWORD
 
 LIST = "/test-cases"
-FIELDS = ("type_id", "is_automated", "owner_id")
+# The list's column order: Type, Team, Automated, Owner.
+FIELDS = ("type_id", "team_id", "is_automated", "owner_id")
+
+
+def _teams(db_session: Session) -> dict[str, Team]:
+    return {team.name: team for team in db_session.scalars(select(Team)).all()}
 
 
 def _csrf_token(html: str) -> str:
@@ -118,6 +127,70 @@ def test_owner_cell_saves_and_renders(
     assert other.username in response.text
     assert "<form" not in response.text
     assert _reloaded(db_session, case.id).owner_id == other.id
+
+
+def test_team_cell_saves_and_clears_the_folder(
+    authed_client: TestClient, db_session: Session, test_cases: list[TestCase]
+) -> None:
+    """25f, section 2: changing the team clears the folder — a folder belongs
+    to one team, so the old one is wrong — and the change is an edit, so
+    updated_by and updated_at move as with the other fields."""
+    case = test_cases[0]
+    teams = _teams(db_session)
+    target = teams["Identity"]
+    assert case.team_id != target.id
+    folder = Folder(name="Login flow", team_id=case.team_id)
+    db_session.add(folder)
+    db_session.flush()
+    case.folder_id = folder.id
+    author = create_user(db_session, "stale_editor", TEST_PASSWORD)
+    stale = case.updated_at - timedelta(hours=1)
+    case.updated_by_id = author.id
+    case.updated_at = stale
+    db_session.commit()
+    csrf = _csrf_token(authed_client.get(LIST).text)
+
+    response = _post_cell(authed_client, case.id, "team_id", str(target.id), csrf)
+
+    # The team change is more than its cell (spec.md §6, 25f, section 2):
+    # HX-Refresh, not the wrapper swap the other three fields answer with.
+    assert response.status_code == 204
+    assert response.headers["HX-Refresh"] == "true"
+    saved = _reloaded(db_session, case.id)
+    assert saved.team_id == target.id
+    assert saved.folder_id is None
+    signer_in = db_session.scalars(select(User).where(User.username == "qa_lead")).one()
+    assert saved.updated_by_id == signer_in.id
+    assert saved.updated_at > stale
+
+
+def test_the_other_fields_still_swap_their_cell(
+    authed_client: TestClient, db_session: Session, test_cases: list[TestCase]
+) -> None:
+    """25f, section 2, the other half of the branch: only team reloads. The
+    three other fields keep answering with the cell's wrapper — asserting
+    both halves, since the divergence is the point and would otherwise read
+    as an oversight."""
+    case = test_cases[0]
+    current = _reloaded(db_session, case.id)
+    type_id = next(
+        t.id for t in (_type(db_session, n) for n in ("Sanity", "Smoke", "Regression"))
+        if t.id != current.type_id
+    )
+    owner = create_user(db_session, "cell_owner", TEST_PASSWORD)
+    automated = "false" if current.is_automated else "true"
+    csrf = _csrf_token(authed_client.get(LIST).text)
+
+    for field, value in (
+        ("type_id", str(type_id)),
+        ("is_automated", automated),
+        ("owner_id", str(owner.id)),
+    ):
+        response = _post_cell(authed_client, case.id, field, value, csrf)
+        assert response.status_code == 200
+        assert "HX-Refresh" not in response.headers
+        # The wrapper: the new trigger in place, its menu wiring back on it.
+        assert f'popovertarget="cell-menu-{case.id}-{field}"' in response.text
 
 
 def test_inline_save_moves_updated_by_and_updated_at(
@@ -255,11 +328,13 @@ def test_the_current_value_is_marked_with_a_check(
     reloaded = _reloaded(db_session, case.id)
     expected = {
         "type_id": reloaded.type.name,
+        "team_id": reloaded.team.name,
         "is_automated": "Automated" if reloaded.is_automated else "Manual",
         "owner_id": reloaded.owner.username,
     }
     all_labels = {
         "type_id": [_type(db_session, n).name for n in ("Sanity", "Smoke", "Regression")],
+        "team_id": [t.name for t in db_session.scalars(select(Team)) if t.is_active],
         "is_automated": ["Automated", "Manual"],
         "owner_id": [u.username for u in db_session.scalars(select(User)) if u.is_active],
     }
@@ -271,6 +346,85 @@ def test_the_current_value_is_marked_with_a_check(
             label for label in all_labels[field] if _menu_option_label(html, label).startswith("✓")
         ]
         assert checked == [expected[field]], f"{field}: the check is not on the current value"
+
+
+# --- the team's deactivated-row rule ------------------------------------------
+
+
+def test_team_menu_contains_deactivated_current_team(
+    authed_client: TestClient, db_session: Session, test_cases: list[TestCase]
+) -> None:
+    """The rule the other pickers already follow (spec.md §6): a case never
+    loses its team because someone retired one — the menu keeps the case's
+    own inactive row."""
+    case = test_cases[0]
+    current = _reloaded(db_session, case.id).team
+    current.is_active = False
+    db_session.commit()
+
+    html = _get_cell(authed_client, case.id, "team_id").text
+
+    # The check may prefix it: it is the current value.
+    assert f"{current.name} (inactive)</button>" in html
+    # The active teams are still offered.
+    assert ">Identity</button>" in html
+
+
+def test_team_menu_excludes_a_deactivated_team_the_case_does_not_have(
+    authed_client: TestClient, db_session: Session, test_cases: list[TestCase]
+) -> None:
+    case = test_cases[0]
+    identity = _teams(db_session)["Identity"]
+    assert case.team_id != identity.id
+    identity.is_active = False
+    db_session.commit()
+
+    html = _get_cell(authed_client, case.id, "team_id").text
+
+    assert "Identity" not in html
+
+
+# --- the flash of a team change ------------------------------------------------
+
+
+def test_team_flash_names_the_cleared_folder(
+    authed_client: TestClient, db_session: Session, test_cases: list[TestCase]
+) -> None:
+    """The list has no folder column, so a cleared folder is invisible
+    (spec.md §6, 25f, section 2): the toast names it. A change with no folder
+    in the way says nothing about one."""
+    case = test_cases[0]
+    target = _teams(db_session)["Identity"]
+    folder = Folder(name="Login flow", team_id=case.team_id)
+    db_session.add(folder)
+    db_session.flush()
+    case.folder_id = folder.id
+    db_session.commit()
+    csrf = _csrf_token(authed_client.get(LIST).text)
+
+    assert _post_cell(authed_client, case.id, "team_id", str(target.id), csrf).status_code == 204
+
+    # HX-Refresh means the next full page shows the toast: it is there, and
+    # it names both what happened and what was lost.
+    html = authed_client.get(LIST).text
+    assert "moved to Identity" in html
+    assert "removed from Login flow" in html
+
+
+def test_team_flash_plain_when_there_was_no_folder(
+    authed_client: TestClient, db_session: Session, test_cases: list[TestCase]
+) -> None:
+    case = test_cases[1]
+    assert _reloaded(db_session, case.id).folder_id is None
+    target = _teams(db_session)["Payments"]
+    assert case.team_id != target.id
+    csrf = _csrf_token(authed_client.get(LIST).text)
+
+    assert _post_cell(authed_client, case.id, "team_id", str(target.id), csrf).status_code == 204
+
+    html = authed_client.get(LIST).text
+    assert "moved to Payments" in html
+    assert "removed from" not in html
 
 
 # --- the fragments -------------------------------------------------------------
@@ -333,6 +487,7 @@ def test_list_cells_are_the_buttons_that_open_their_menus(
         classes = set(re.search(r'class="([^"]+)"', tag).group(1).split())
         assert "w-full" not in classes
     assert 'aria-label="Change Type for TC-' in html
+    assert 'aria-label="Change Team for TC-' in html
 
 
 def test_cell_menu_anchor_names_and_popover_ids_are_unique(

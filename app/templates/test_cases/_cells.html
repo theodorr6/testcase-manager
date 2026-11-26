@@ -10,13 +10,16 @@
     One macro for the wrapper and one for the menu's options, so the list's
     rows and the cell routes' answers render the SAME markup: a second copy
     of this markup in any template would drift from the list. The editable
-    fields (spec.md §6, Inline editing): Team joins them later, with a
-    reason — changing a team clears the case's folder and can move the row
-    out of the current filter. -#}
+    fields (spec.md §6, Inline editing), in the list's column order:
+    Type, Team, Automated, Owner. Team is the one with consequences (25f):
+    changing it clears the case's folder and can move the row out of the
+    current filter, so its save answers HX-Refresh instead of the wrapper
+    swap the other three get — the menu itself is the same macro. -#}
 {% from "components/badges.html" import badge %}
 
 {% set cell_labels = {
   "type_id": "Type",
+  "team_id": "Team",
   "is_automated": "Automated",
   "owner_id": "Owner",
 } %}
@@ -24,6 +27,8 @@
 {% macro cell_display(case, field) -%}
 {%- if field == "type_id" -%}
 {{ badge(case.type.name) }}
+{%- elif field == "team_id" -%}
+{{ case.team.name }}
 {%- elif field == "is_automated" -%}
 {{ badge("Automated", variant="positive") if case.is_automated else badge("Manual") }}
 {%- elif field == "owner_id" -%}

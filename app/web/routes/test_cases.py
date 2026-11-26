@@ -1250,7 +1250,7 @@ async def update_test_case(
 # make every model column writable from a URL, author_id and created_at
 # included (25e, section 1). Each field keeps its own
 # small save path because each validates differently (25e, section 2).
-CELL_FIELDS = ("type_id", "is_automated", "owner_id")
+CELL_FIELDS = ("type_id", "team_id", "is_automated", "owner_id")
 
 # The Automated cell's rows: two options, kept two like the other menus on
 # purpose — one interaction to learn (25e, section 2).
@@ -1265,6 +1265,8 @@ def _cell_value(case: TestCase, field: str) -> str:
         return "true" if case.is_automated else "false"
     if field == "type_id":
         return str(case.type_id)
+    if field == "team_id":
+        return str(case.team_id)
     return str(case.owner_id)
 
 
@@ -1306,6 +1308,10 @@ def _cell_context(
         # The form's own rule: active types, plus the case's own deactivated
         # one, marked — the same options the edit dialog offers (8a, section 4).
         options = _form_options(db, case)[0]
+    elif field == "team_id":
+        # The same rule the dialog's team picker uses (25f, section 1):
+        # active teams, plus the case's own deactivated one, marked.
+        options = _form_options(db, case)[1]
     elif field == "owner_id":
         options = _owner_options(db, case)
     else:
@@ -1336,6 +1342,12 @@ def _validated_cell_value(
         if owner := _allow_if_current(db, User, raw, case.owner_id):
             return owner.id, None
         return None, "Choose an active user."
+    if field == "team_id":
+        if team := _allow_if_current(db, Team, raw, case.team_id):
+            return team.id, None
+        return None, "Choose an active team."
+    return None, "Unknown cell field."
+
 
 
 @router.get("/test-cases/{case_id}/cell/{field}", response_class=HTMLResponse)
@@ -1348,7 +1360,7 @@ async def cell_editor(
 ) -> HTMLResponse:
     """The cell menu's options (spec.md §7, 25e⁴) — the fragment the trigger
     fetches into the popover's body on the first open (lazily: the list has
-    no pagination and §2 caps it around a thousand cases, so three menus per
+    no pagination and §2 caps it around a thousand cases, so four menus per
     row up front is a few thousand popovers for nothing). The cell is never
     a form control (spec.md §6), so there is no editor to swap in. Fragment:
     page=False, so it must not pop the flash (iteration 22)."""
@@ -1399,7 +1411,29 @@ async def save_cell(
         )
     # The write goes through the service, with the editor recorded exactly as a
     # dialog save's (25e, section 4): the route owns no write of its own.
+    # Captured BEFORE the write: a team change's flash names the folder that is
+    # about to be cleared, which no longer exists after update_cell.
+    team_moved = field == "team_id" and value != case.team_id
+    cleared_folder = None
+    if team_moved:
+        cleared_folder = db.get(Folder, case.folder_id) if case.folder_id else None
+        new_team = db.get(Team, value)
     update_cell(db, case, field=field, value=value, editor=user)
+    if team_moved:
+        # The one cell that answers HX-Refresh instead of the wrapper swap the
+        # other three get (spec.md §6, 25f, section 2) — it reads as an
+        # inconsistency, and this is why: a team change clears the folder and
+        # moves the sidebar's team and folder counts, and if the list is
+        # filtered by team or folder the row no longer belongs in it. More of
+        # the page changed than the cell did, so the page reloads. The 204 has
+        # no body to swap: the reload is the whole answer.
+        # The list has no folder column, so a cleared folder is otherwise
+        # invisible (25f, section 2): the flash says so, naming it.
+        message = f"TC-{case.id} moved to {new_team.name}"
+        if cleared_folder is not None:
+            message += f", removed from {cleared_folder.name}"
+        set_flash(request, message)
+        return Response(status_code=204, headers={"HX-Refresh": "true"})
     # The same macro the list row renders, so the two sides of the swap cannot
     # drift.
     return render(

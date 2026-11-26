@@ -153,6 +153,27 @@ def get(db: Session, case_id: int) -> TestCase | None:
     return db.execute(stmt).scalars().one_or_none()
 
 
+def _set_team(case: TestCase, team_id: int) -> bool:
+    """Set the case's team, and clear its folder when the team moved.
+
+    A folder belongs to one team, so a changed team means the old folder is
+    wrong. Clear it rather than match by name: simpler, and the user sees
+    what they are getting (11a, section 5; DECISIONS.md 2026-11-07 settled
+    the name-match question against). The dialog's update and the inline
+    update_cell both call this (25f, section 2), so the two edit paths
+    cannot disagree, and the clearing has exactly one home.
+
+    The comparison is against the team the case STILL HAS: the caller must
+    not assign case.team_id first, or the condition is dead and the folder
+    survives the change. Returns whether the team moved, so a caller can say
+    so to the user (25f's flash)."""
+    if team_id == case.team_id:
+        return False
+    case.folder_id = None
+    case.team_id = team_id
+    return True
+
+
 def update(
     db: Session,
     case: TestCase,
@@ -185,14 +206,13 @@ def update(
     case.prerequisites = prerequisites
     case.description = description
     case.type_id = type_id
-    case.team_id = team_id
     case.is_automated = is_automated
-    if team_id != case.team_id:
-        # A folder belongs to one team, so a changed team means the old
-        # folder is wrong. Clear it rather than match by name: simpler, and
-        # the user sees what they are getting (11a, section 5).
-        folder_id = None
-    case.folder_id = folder_id
+    # The shared team rule (25f, section 2). When the team moved, the posted
+    # folder is wrong whatever team it belongs to — _set_team cleared the
+    # case's — so it must not be put back; only a same-team save keeps the
+    # posted folder.
+    if not _set_team(case, team_id):
+        case.folder_id = folder_id
     case.steps.clear()
     db.flush()
     case.steps = _numbered_steps(steps)
@@ -230,6 +250,10 @@ def update_cell(
         case.is_automated = value
     elif field == "owner_id":
         case.owner_id = value
+    elif field == "team_id":
+        # The team's consequences ride the shared rule (25f, section 2):
+        # a moved team clears the folder, as the dialog's update does.
+        _set_team(case, value)
     else:
         raise ValueError(f"{field} is not an inline-editable field")
     # updated_at is the model's onupdate, as in update().
